@@ -265,6 +265,8 @@ test('a key written in the item template participates in matching', () => {
   const [A, B] = loop.getItems()
   expect(A.el.loopKey).toBeDefined() // what insertAttr stored for `key`
   expect(A.el.getAttribute('key')).toEqual('a')
+  expect(A.el.$jsxedLoopItem?.key).toEqual('a')
+  expect(A.el.$jsxedLoopItem?.keyLabel).toEqual('a')
   expect(loop.getItemByKey('a')).toBe(A)
 
   // the very same datum objects in a new order: the key learned at build time drives the move

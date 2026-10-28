@@ -20,7 +20,8 @@
 
 import { isObservable, subscribeSymbol, triggerSymbol } from './observe.js'
 import { trackState } from './track.js'
-import { attachTrace, captureFrom, signalsTraced } from './trace.js'
+import { attachTrace, captureDevOrigin, captureFrom, signalsTraced } from './trace.js'
+import { notifySignalCreated, signalDevHooksEnabled, signalDevOriginsEnabled } from './devHooks.js'
 
 export const ValueSymbol = Symbol.for('signalValue')
 const noOp = function () {}
@@ -70,12 +71,13 @@ export function asSignal(obj) {
 /**
  * @function
  * @template T
- *
  * @param {T} [value]
  * @param {string} [name]
+ * @param {boolean} [internal] suppress the dev creation hook for a library-internal signal (the
+ *   backing signal of a computed); it is still a normal signal, only not reported as its own entry
  * @returns {SignalDef<T>}
  */
-export function prepareSignal(value, name) {
+export function prepareSignal(value, name, internal = false) {
   const listeners = new Set()
   // Captured here, at the top of the factory, so the first non-library frame really is the caller.
   // One `new Error()` per *named* signal, and only while tracing; every anonymous signal and every
@@ -140,6 +142,21 @@ export function prepareSignal(value, name) {
   // only to named signals. `listeners` is handed over by reference on purpose — a debugger wants to
   // see subscribers arrive and leave, not a snapshot from creation time.
   if (origin) attachTrace($signal, { kind: 'signal', listeners, origin })
+  // Dev-only creation hook (see src/devHooks.js): one boolean test while no tooling is installed,
+  // no allocation and no callback. The listener set is handed over by reference on purpose — an
+  // inspector wants to see subscribers arrive and leave, not a snapshot from creation time.
+  if (signalDevHooksEnabled && !internal) {
+    // A dev registry may need a creation site for an *unnamed* signal (the name may be assigned
+    // later from source analysis). This is a separate opt-in from `traceSignals`, which deliberately
+    // records only named signals; both are one boolean test on the creation path.
+    const devOrigin = signalDevOriginsEnabled ? captureDevOrigin() : null
+    notifySignalCreated($signal, {
+      kind: 'signal',
+      name,
+      listeners,
+      ...(devOrigin ? { origin: devOrigin } : {}),
+    })
+  }
 
   return { $signal, fireChanged, listeners, setValue }
 }

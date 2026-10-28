@@ -19,13 +19,16 @@
  *    multi-source update no longer exposes an intermediate value, and so that a chain recomputes once.
  * 5. `depth` (1 + max(dependency depth)) gives `batch()` a topological order without a graph walk.
  * 6. Writing a computed is a no-op that returns `undefined`. It is a derived value; there is no
- *    sensible write semantics that survives the next invalidation.
+ *    sensible write semantics that survives the next invalidation. The one deliberate exception is
+ *    `$computed.replaceGetter(fn)`, a dev-tooling method that swaps the compute function and
+ *    recomputes in place (see its JSDoc). It is not part of the signal read/write protocol.
  */
 
 import { subscribeSymbol, triggerSymbol } from './observe.js'
 import { prepareSignal } from './signal.js'
 import { trackState } from './track.js'
-import { attachTrace, captureFrom, signalsTraced } from './trace.js'
+import { attachTrace, captureDevOrigin, captureFrom, signalTrace, signalsTraced } from './trace.js'
+import { notifySignalCreated, signalDevHooksEnabled, signalDevOriginsEnabled } from './devHooks.js'
 
 /**
  * Exposed by `$State`: the child signals of a state proxy. Used by the coverage rule below so that a
@@ -92,9 +95,18 @@ export function createComputed(
   getValue,
   { eager = false, declaredDeps = [], name, collectDeps = declaredDeps.length ? 'first' : 'always' } = {},
 ) {
-  const internals = prepareSignal(undefined)
+  const internals = prepareSignal(undefined, undefined, true)
   const publish = internals.$signal
   const listeners = internals.listeners
+
+  /**
+   * The current compute function. The parameter is the initial one; `replaceGetter` swaps it for a
+   * dev tool. Keeping it in one mutable binding is what makes a live replacement cheap: everything
+   * else (identity, listeners, published value) stays attached to this same `$computed` function.
+   *
+   * @type {Function}
+   */
+  let computeFn = getValue
 
   /** @type {Map<Function, any>} dependency -> unsubscribe */
   const depSubs = new Map()
@@ -230,7 +242,7 @@ export function createComputed(
       trackState.collector = tracked
     }
     try {
-      next = getValue()
+      next = computeFn()
     } finally {
       if (recollect) trackState.collector = prevCollector
       computing = false
@@ -261,12 +273,107 @@ export function createComputed(
   }
 
   // #region release-deps
-  const dispose = () => {
+  /**
+   * Drop every dependency edge and the derived state that depended on the old getter. Used by
+   * `dispose()` and by a getter replacement: a new compute function may read a completely different
+   * set of signals, and a stale edge would keep invalidating (or even keep a dead signal hot).
+   */
+  const releaseDeps = () => {
     for (const unsubscribe of depSubs.values()) if (typeof unsubscribe === 'function') unsubscribe()
     depSubs.clear()
+    tracked.clear()
+    depth = 0
+  }
+
+  const dispose = () => {
+    releaseDeps()
     dirty = true
   }
   // #endregion release-deps
+
+  // #region replace-getter
+  /**
+   * Dev-only: install a new compute function, recompute immediately and notify live subscribers.
+   *
+   * This is deliberately **not** a normal write: `$computed(value)` stays a no-op, the callable is
+   * still read-only, and non-dev consumers never see the getter change. Tooling (the JSX6 dev
+   * registry / jsxed) uses it to edit a computed's logic without re-rendering the application.
+   *
+   * One replacement is one transaction:
+   *   - every old dependency edge is released, and the new getter is evaluated under the collector
+   *     even for `collectDeps:'first'` computeds, so the new graph is the one that drives updates;
+   *   - declared dependencies are kept (the union contract of `createComputed`), so a
+   *     declared-but-unread dependency keeps invalidating exactly as before;
+   *   - the published value is updated through `setValue`, so `changed` and listener notification
+   *     keep the normal value-guarded semantics (an unchanged value notifies nobody);
+   *   - a throwing new getter rolls the old function back and recomputes it, so a typo cannot wedge
+   *     a live computed. The failure is reported, never thrown.
+   *
+   * @param {Function} nextGetValue the replacement compute function
+   * @returns {{ok: boolean, applied: boolean, changed: boolean, previous?: any, value?: any, reason?: string, error?: string}}
+   */
+  const replaceGetter = nextGetValue => {
+    if (typeof nextGetValue !== 'function') {
+      return { ok: false, applied: false, changed: false, reason: 'not-a-function' }
+    }
+    if (computing) {
+      // Replacing the function that is currently running would make the value of this evaluation
+      // ambiguous. Refuse instead of corrupting the in-flight computation.
+      return { ok: false, applied: false, changed: false, reason: 'computing' }
+    }
+    if (nextGetValue === computeFn) {
+      let value
+      try {
+        value = $computed()
+      } catch {
+        value = undefined
+      }
+      return { ok: true, applied: false, changed: false, reason: 'same-getter', value }
+    }
+
+    let previousValue
+    try {
+      previousValue = $computed()
+    } catch {
+      // The old getter may already be failing; the replacement can still repair the computed.
+      previousValue = undefined
+    }
+    const previousGetter = computeFn
+
+    computeFn = nextGetValue
+    releaseDeps()
+    // `collected = false` is load-bearing for `collectDeps:'first'`: it forces this evaluation to
+    // install the collector and rebuild the dependency set from the reads the new getter performs.
+    collected = false
+    cycleReported = false
+    dirty = true
+    try {
+      const changed = recompute(true)
+      const trace = signalTrace($computed)
+      if (trace) trace.getter = nextGetValue
+      return { ok: true, applied: true, changed, previous: previousValue, value: publish() }
+    } catch (error) {
+      computeFn = previousGetter
+      releaseDeps()
+      collected = false
+      cycleReported = false
+      dirty = true
+      try {
+        recompute(false)
+      } catch {
+        // Keep the computed dirty: a later read will retry the restored getter.
+      }
+      return {
+        ok: false,
+        applied: false,
+        changed: false,
+        reason: 'compute-failed',
+        error: error instanceof Error ? error.message : String(error),
+        previous: previousValue,
+      }
+    }
+  }
+  // #endregion replace-getter
 
   // #region subscribe-hook
   // A lazy computed owns no dependency subscriptions until it has been evaluated, so registering a
@@ -288,6 +395,10 @@ export function createComputed(
     return publish()
   }
   $computed.dispose = dispose
+  // Dev tooling surface (see `replaceGetter`): an explicit getter replacement, never a value write.
+  // Present on every computed so a dev tool can replace a getter on a computed created before the
+  // registry/hooks were enabled; the read/write contract above is unchanged.
+  $computed.replaceGetter = replaceGetter
   $computed.__computed = true
   // Console inspection, exactly as on a plain signal: expanding a computed shows its current value
   // under `value`. Reading it is a read like any other — a lazy computed evaluates here rather than
@@ -324,6 +435,26 @@ export function createComputed(
     })
   }
   // #endregion trace-computed
+
+  // Dev-only creation hook (see src/devHooks.js): one boolean test while no tooling is installed.
+  // `deps` is an accessor, not a snapshot, so an inspector always sees the current dependency set
+  // without evaluating the computed.
+  if (signalDevHooksEnabled) {
+    // See `prepareSignal`: the registry may need a creation site for an unnamed computed so it can
+    // address it from source. Independent of `traceSignals`, which is a debugger surface.
+    const devOrigin = signalDevOriginsEnabled ? captureDevOrigin() : null
+    notifySignalCreated($computed, {
+      kind: 'computed',
+      name,
+      listeners,
+      ...(devOrigin ? { origin: devOrigin } : {}),
+      get getter() {
+        return computeFn
+      },
+      replaceGetter,
+      deps: () => ({ tracked: [...tracked], declared: declaredDeps }),
+    })
+  }
 
   if (eager) node.settle()
 

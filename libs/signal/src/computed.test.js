@@ -100,6 +100,96 @@ test('writing a computed is a no-op', () => {
   expect($c()).toBe(2)
 })
 
+test('replaceGetter recomputes, rebuilds dependencies and notifies live subscribers', () => {
+  const $a = signal(1)
+  const $b = signal(10)
+  const $c = $C(() => $a() * 2)
+  const $dependent = $C(() => $c() + 1)
+  const seen = []
+  const stop = observeNow($c, () => seen.push($c()))
+  expect($c()).toBe(2)
+  expect($dependent()).toBe(3)
+  seen.length = 0
+
+  const replaced = $c.replaceGetter(() => $b() + 1)
+  expect(replaced.ok).toBe(true)
+  expect(replaced.applied).toBe(true)
+  expect(replaced.changed).toBe(true)
+  expect(replaced.previous).toBe(2)
+  expect(replaced.value).toBe(11)
+  expect($c()).toBe(11)
+  expect(seen).toEqual([11])
+  expect($dependent()).toBe(12) // the dependent computed was invalidated and recomputes
+
+  // The old tracked dependency was released; the new one drives the computed.
+  $a(5)
+  expect($c()).toBe(11)
+  expect($dependent()).toBe(12)
+  $b(20)
+  expect($c()).toBe(21)
+  expect($dependent()).toBe(22)
+  expect(seen).toEqual([11, 21])
+  stop()
+})
+
+test('replaceGetter recollects for a collectDeps:first computed and keeps declared deps', () => {
+  const $a = signal(1)
+  const $b = signal(2)
+  const $declared = signal(0)
+  const $c = $C(() => $a() + $declared(), $declared)
+  expect($c()).toBe(1)
+
+  const replaced = $c.replaceGetter(() => $b() * 10)
+  expect(replaced.ok).toBe(true)
+  expect($c()).toBe(20)
+
+  // The read collected after the replacement drives it...
+  $b(3)
+  expect($c()).toBe(30)
+  // ...the old tracked read is gone...
+  $a(9)
+  expect($c()).toBe(30)
+  // ...and the declared dependency still invalidates exactly as before.
+  $declared(5)
+  expect($c()).toBe(30)
+  expect($b()).toBe(3)
+})
+
+test('replaceGetter refuses a non-function and rolls back a throwing getter', () => {
+  const $a = signal(1)
+  const $c = $C(() => $a() + 1)
+  expect($c()).toBe(2)
+
+  expect($c.replaceGetter(/** @type {any} */ (null))).toMatchObject({
+    ok: false,
+    applied: false,
+    reason: 'not-a-function',
+  })
+
+  const failed = $c.replaceGetter(() => {
+    throw new Error('bad computed body')
+  })
+  expect(failed.ok).toBe(false)
+  expect(failed.applied).toBe(false)
+  expect(failed.reason).toBe('compute-failed')
+  expect(failed.error).toContain('bad computed body')
+
+  // The previous getter (and its dependency edge) is restored.
+  expect($c()).toBe(2)
+  $a(5)
+  expect($c()).toBe(6)
+})
+
+test('replaceGetter keeps the computed read-only', () => {
+  const $c = $C(() => 1)
+  expect($c(9)).toBeUndefined()
+  expect($c()).toBe(1)
+
+  expect($c.replaceGetter(() => 2).ok).toBe(true)
+  expect($c(99)).toBeUndefined()
+  expect($c()).toBe(2)
+})
+
 test('$C notifies observers, and stops after unsubscribe', () => {
   const $a = signal(1)
   const $c = $C(() => $a() * 3)

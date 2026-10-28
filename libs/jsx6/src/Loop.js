@@ -12,6 +12,9 @@ const _remove = item => {
   el.parentNode?.removeChild(el)
 }
 
+/** Dev-only loop identity; item roots carry it so jsxed can group repeated rows. */
+let loopSeq = 0
+
 // ---------------------------------------------------------------------------------------------
 // Keyed reconciliation helpers (P2-2).
 //
@@ -89,6 +92,27 @@ const nodesOf = item => {
   return el.nodeType ? [el] : []
 }
 
+/** Human-readable label for a loop key; the raw key is kept alongside it in the dev metadata. */
+const keyLabel = key => {
+  if (key === undefined || key === null) return null
+  if (typeof key !== 'object') return String(key)
+  if (key.id !== undefined && key.id !== null) return String(key.id)
+  return '{…}'
+}
+
+/** Tag every rendered root of one loop item with the declaring loop and the item identity. */
+const markLoopNodes = (item, loop, index, key) => {
+  const name = loop.item?.displayName || loop.item?.name || 'LoopItem'
+  for (const node of nodesOf(item)) {
+    node.$jsxedLoop = {
+      id: loop.jsxedLoopId,
+      source: loop.jsxedLoopSource,
+      tag: 'Loop',
+    }
+    node.$jsxedLoopItem = { name, index, component: true, key, keyLabel: keyLabel(key) }
+  }
+}
+
 /** Options accepted by the Loop constructor.
  *
  * @typedef LoopOptions
@@ -99,6 +123,7 @@ const nodesOf = item => {
  * @prop {any} [tpl] template function used by the loop items
  * @prop {any} [value] observable value holding the array of items
  * @prop {boolean} [primitive] true when loop values are primitive values
+ * @prop {any} [__jsxedDevSource] internal: jsxed usage source passed by the dev runtime
  *
  * Keyed reconciliation (P2-2) reads the key of each datum from its `$key` / `loopKey` property —
  * the same properties `insertAttr` stores for a JSX `key` — and falls back to index-based reuse for
@@ -107,6 +132,9 @@ const nodesOf = item => {
  */
 
 export class Loop {
+  /** jsxed's loop contract: a repeated component, not a one-off container. */
+  static jsxed = { kind: 'loop', itemProp: 'item' }
+
   items = []
   allItems = []
   count = 0
@@ -125,7 +153,19 @@ export class Loop {
   _dataKeys = new WeakMap()
 
   /** @param {LoopOptions} [opts] */
-  constructor({ p, item, builder = LoopItem, setter = setValue, tpl, value, primitive, ...itemAttr } = {}) {
+  constructor({
+    p,
+    item,
+    builder = LoopItem,
+    setter = setValue,
+    tpl,
+    value,
+    primitive,
+    __jsxedDevSource,
+    ...itemAttr
+  } = {}) {
+    this.jsxedLoopId = `loop-${++loopSeq}`
+    this.jsxedLoopSource = __jsxedDevSource || null
     this.itemAttr = itemAttr
     this.isPrimitive = !!primitive
     this.builder = builder
@@ -133,6 +173,14 @@ export class Loop {
     this.item = item
     this.tplFunc = tpl
     this.el = factories.Text('')
+    // Dev-only discovery marker: the anchor is the loop's only DOM node when it renders no items.
+    // The count is kept in sync wherever `this.count` changes.
+    this.el.$jsxedLoopAnchor = {
+      id: this.jsxedLoopId,
+      source: this.jsxedLoopSource,
+      tag: 'Loop',
+      count: 0,
+    }
     if (value) {
       // if declared inside template and has elements, we can not add them observeNow
       // setTimeout makes sure it will execute after current task, and parent will be created
@@ -184,6 +232,7 @@ export class Loop {
     this.allItems = []
     this.items = []
     this.count = 0
+    if (this.el?.$jsxedLoopAnchor) this.el.$jsxedLoopAnchor.count = 0
     for (const item of items) disposeNode(toDomNode(item))
 
     // the key index dies with the items
@@ -284,6 +333,7 @@ export class Loop {
     // `next` is the new visible order; the leftovers stay parked for reuse in their old order
     this.allItems = next.concat(free)
     this.count = n
+    if (this.el?.$jsxedLoopAnchor) this.el.$jsxedLoopAnchor.count = n
 
     const claimedKeys = new Set()
     for (let i = 0; i < n; i++) {
@@ -386,12 +436,25 @@ export class Loop {
     if (prev !== undefined && prev !== key && this.keyMap.get(prev) === item) this.keyMap.delete(prev)
     if (key === undefined || key === null) {
       this._itemKeys.delete(item)
+      this._syncJsxedKey(item)
       return
     }
     const owner = this.keyMap.get(key)
     if (owner && owner !== item) this._itemKeys.delete(owner)
     this.keyMap.set(key, item)
     this._itemKeys.set(item, key)
+    this._syncJsxedKey(item)
+  }
+
+  /** Keep the dev marker's key current when a keyed item is moved, re-keyed or unkeyed. */
+  _syncJsxedKey(item) {
+    const key = this._itemKeys.get(item)
+    for (const node of nodesOf(item)) {
+      if (node.$jsxedLoopItem) {
+        node.$jsxedLoopItem.key = key
+        node.$jsxedLoopItem.keyLabel = keyLabel(key)
+      }
+    }
   }
 
   /** Bind `item` to `key`, unless a *visible* item already owns that key: a duplicate key never
@@ -444,8 +507,9 @@ export class Loop {
     })
     setter(comp, data, i)
     this.insert(comp)
-    // the item's own template may declare the key (`key={value.id}`) — record it for this datum
-    this._learnKey(comp, data)
+    // learn first so the jsxed marker exposes the same key the loop itself reconciled with
+    const key = this._learnKey(comp, data)
+    markLoopNodes(comp, this, i, key)
     return comp
   }
 
@@ -632,6 +696,7 @@ export class Loop {
       }
     }
     this.count = Math.max(this.count - deleteCount, 0)
+    if (this.el?.$jsxedLoopAnchor) this.el.$jsxedLoopAnchor.count = this.count
     this._fixItemList(true)
   }
 }

@@ -117,6 +117,37 @@ const nodesOf = item => {
   return el.nodeType ? [el] : []
 }
 
+/** Human-readable label for a loop key; the raw key is kept alongside it in the dev metadata. */
+const keyLabel = key => {
+  if (key === undefined || key === null) return null
+  if (typeof key !== 'object') return String(key)
+  if (key.id !== undefined && key.id !== null) return String(key.id)
+  return '{…}'
+}
+
+/** Dev-only loop identity; item roots carry it so jsxed can group repeated rows. */
+let loopSeq = 0
+const markLoopNodes = (item, loop, index, key) => {
+  const fallbackName = loop.item?.name || 'Loop2Item'
+  for (const node of nodesOf(item)) {
+    // The dev runtime marks a component's root element with `_component`; that is the name the
+    // inspector should show for a loop item, without every loop site having to name its template.
+    const component = typeof node._component === 'string' && node._component ? node._component : null
+    node.$jsxedLoop = {
+      id: loop.jsxedLoopId,
+      source: loop.jsxedLoopSource,
+      tag: 'Loop2',
+    }
+    node.$jsxedLoopItem = {
+      name: component || fallbackName,
+      index,
+      component: true,
+      key,
+      keyLabel: keyLabel(key),
+    }
+  }
+}
+
 /**
  * The **type** family, the second axis of a row's identity (the first is its key).
  *
@@ -149,6 +180,7 @@ const dataType = data => {
  * @property {any} [tpl] template function used by the loop items
  * @property {any} [value] observable holding the array of items; observed on a timer, like `Loop`
  * @property {boolean} [primitive] true when loop values are primitive values
+ * @property {any} [__jsxedDevSource] internal: jsxed usage source passed by the dev runtime
  * @property {(data: any, index: number) => any} [keyBy] explicit key extractor, called for every
  *   datum on every pass with the datum and its index in the rendered data. When it returns
  *   a non-nullish value that value is the key and the `$key`/`loopKey` heuristics are not consulted
@@ -220,6 +252,9 @@ const dataType = data => {
  * reuse pool (detached, never disposed) and come back on a later `setValue`.
  */
 export class Loop2 {
+  /** jsxed's loop contract: a repeated component, not a one-off container. */
+  static jsxed = { kind: 'loop', itemProp: 'item' }
+
   /** visible items, `allItems.slice(0, count)` */
   items = []
   /** visible items followed by the parked items kept for reuse */
@@ -283,8 +318,11 @@ export class Loop2 {
     onBeforeMove,
     onAfterMove,
     onRelease,
+    __jsxedDevSource,
     ...itemAttr
   } = {}) {
+    this.jsxedLoopId = `loop2-${++loopSeq}`
+    this.jsxedLoopSource = __jsxedDevSource || null
     this.itemAttr = itemAttr
     this.isPrimitive = !!primitive
     this.builder = builder
@@ -304,6 +342,15 @@ export class Loop2 {
     this.onRelease = onRelease
     /** the anchor text node: what a template actually inserts, and what owns the loop's teardown */
     this.el = factories.Text('')
+    // Dev-only discovery marker: the anchor is the loop's only DOM node when it renders no items,
+    // so jsxed can find empty loops by walking text nodes for this marker. The count is kept in
+    // sync by `_fixItemList` (every mutation path ends there).
+    this.el.$jsxedLoopAnchor = {
+      id: this.jsxedLoopId,
+      source: this.jsxedLoopSource,
+      tag: 'Loop2',
+      count: 0,
+    }
     if (value) {
       // the anchor is only reachable after the surrounding template finished building, so observing
       // on a timer is what makes `value` usable from inside a template (same reason as `Loop`)
@@ -861,12 +908,25 @@ export class Loop2 {
     if (prev !== undefined && prev !== key && this.keyMap.get(prev) === item) this.keyMap.delete(prev)
     if (key === undefined || key === null) {
       this._itemKeys.delete(item)
+      this._syncJsxedKey(item)
       return
     }
     const owner = this.keyMap.get(key)
     if (owner && owner !== item) this._itemKeys.delete(owner)
     this.keyMap.set(key, item)
     this._itemKeys.set(item, key)
+    this._syncJsxedKey(item)
+  }
+
+  /** Keep the dev marker's key current when a keyed item is moved, re-keyed or unkeyed. */
+  _syncJsxedKey(item) {
+    const key = this._itemKeys.get(item)
+    for (const node of nodesOf(item)) {
+      if (node.$jsxedLoopItem) {
+        node.$jsxedLoopItem.key = key
+        node.$jsxedLoopItem.keyLabel = keyLabel(key)
+      }
+    }
   }
 
   /** Bind `item` to `key`, unless a *visible* item already owns that key: a duplicate key never
@@ -975,7 +1035,9 @@ export class Loop2 {
     // the *resolved* nodes, not the component: an item template may render a fragment (an array of
     // nodes), and `insert()`/`forInsert()` unwraps `.el` only when that is a single node
     this.insert(toDomNode(comp))
-    this._learnKey(comp, data)
+    // learn first so the jsxed marker exposes the same key the loop itself reconciled with
+    const key = this._learnKey(comp, data)
+    markLoopNodes(comp, this, i, key)
     this._setItemType(comp, type)
     this._stampIndex(comp, i)
     if (this.onBuild) this.onBuild(comp, data, i)
@@ -1037,7 +1099,35 @@ export class Loop2 {
   insert(el, before) {
     const parent = this.el.parentNode
     if (!parent) return
-    insert(parent, el, before || this.el)
+    this._insertBeforeAnchor(el, before || this.el)
+  }
+
+  /**
+   * Insert `el` before `before`, never handing `insertBefore` the loop's **text** anchor as the
+   * reference: happy-dom corrupts its child/`querySelectorAll` view of the parent when an existing
+   * node is moved before a text node (the DOM itself is fine, but tests that count rows are not).
+   * At the end of the parent, appending and then re-appending the anchor is the cheapest equivalent;
+   * mid-parent, a temporary element marker is the reference and is removed immediately.
+   */
+  _insertBeforeAnchor(el, before) {
+    const parent = this.el.parentNode
+    if (!parent) return
+    if (before !== this.el) {
+      insert(parent, el, before)
+      return
+    }
+    if (!this.el.nextSibling) {
+      insert(parent, el, null)
+      parent.appendChild(this.el)
+      return
+    }
+    const marker = parent.ownerDocument.createElement('span')
+    parent.insertBefore(marker, this.el)
+    try {
+      insert(parent, el, marker)
+    } finally {
+      marker.remove()
+    }
   }
 
   /** Release an item for good: its key, its bindings (`disposeNode`) and its nodes.
@@ -1196,6 +1286,7 @@ export class Loop2 {
    *  `getItemIndex()`/`removeItem()`/`setItem()` use. */
   _fixItemList(reindex) {
     const count = this.count
+    if (this.el.$jsxedLoopAnchor) this.el.$jsxedLoopAnchor.count = count
     this.items = this.allItems.slice(0, count)
     if (reindex) {
       // one order, one set of pools: the visible items, then everything the loop owns but does not
@@ -1262,7 +1353,7 @@ export class Loop2 {
       const last = nodes[nodes.length - 1]
       if (last.parentNode !== parent || last.nextSibling !== before) {
         if (this.onBeforeMove) this.onBeforeMove(item)
-        for (const node of nodes) parent.insertBefore(node, before)
+        for (const node of nodes) this._insertBeforeAnchor(node, before)
         this.domMoves++
         if (this.onAfterMove) this.onAfterMove(item)
       }

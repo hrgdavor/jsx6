@@ -40,6 +40,21 @@ test('importing the dev runtime installs nothing, first jsxDEV call installs the
   expect(inspectorRoots()).toEqual([document.body])
 })
 
+// esbuild's automatic runtime passes a JSX key as a separate argument. jsx6's loop key contract is
+// the `key` attribute (`loopKey`/`$key` on the node), so jsxDEV must forward it instead of dropping
+// it: `<li key={value.id}>` is exactly the idiom Loop documents.
+test('jsxDEV forwards the JSX key into the jsx6 key contract', async () => {
+  const mod = await import('./index.js')
+  const el = mod.jsxDEV('DIV', { children: 'keyed' }, 'card-1', false, {
+    fileName: 'App.jsx',
+    lineNumber: 1,
+    columnNumber: 1,
+  })
+  expect(el.loopKey).toBe('card-1')
+  expect(el.getAttribute('key')).toBe('card-1')
+  expect(el._source?.fileName).toBe('App.jsx')
+})
+
 test('installInspector() installs explicitly and is idempotent per root', async () => {
   const mod = await import('./index.js')
 
@@ -106,4 +121,40 @@ test('component roots carry the component identity, intrinsic tags do not', asyn
   const div = mod.jsxDEV('DIV', {}, undefined, false, source)
   expect(div._component).toBeUndefined()
   expect(div._source).toBe(source)
+})
+
+// The dev registry needs the JSX usage site at *creation* time: `_source` on the produced node is
+// assigned after `toDom()` returns, too late for the instance record. `jsxDEV` therefore also hands
+// the source to `toDom` as an additive fourth argument.
+test('jsxDEV records component instance source in the dev registry', async () => {
+  const jsx6 = await import('@jsx6/jsx6')
+  const mod = await import('./index.js')
+  const source = { fileName: 'comp.jsx', lineNumber: 12, columnNumber: 5 }
+  const innerSource = { fileName: 'comp.jsx', lineNumber: 2, columnNumber: 7 }
+
+  jsx6.enableDevRegistry()
+  try {
+    const Panel = () => mod.jsxDEV('SECTION', { children: 'source' }, undefined, false, innerSource)
+    const panel = mod.jsxDEV(Panel, {}, undefined, false, source)
+    const record = jsx6.instancesByType(Panel)[0]
+
+    expect(record).toBeTruthy()
+    expect(record?.sourceRef).toBe('comp.jsx:12:5')
+    expect(record?.rootNodes).toEqual([panel])
+    // the produced node keeps the existing `_source` contract
+    expect(panel._source).toBe(source)
+    expect(jsx6.getInstance(panel)).toBe(record)
+
+    // a class component is not a node; the instance still carries the source (additive)
+    class Card {
+      constructor() {
+        this.el = document.createElement('article')
+      }
+    }
+    const card = mod.jsxDEV(Card, {}, undefined, false, source)
+    expect(card._source).toBe(source)
+    expect(jsx6.instancesByType(Card)[0]?.sourceRef).toBe('comp.jsx:12:5')
+  } finally {
+    jsx6.disableDevRegistry()
+  }
 })

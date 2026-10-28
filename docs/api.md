@@ -17,27 +17,29 @@ Task-oriented documentation lives next to the code it describes:
 * the editor host path: install → stylesheet → blocks → lines → persistence —
   [apps/nodditor/doc/getting-started.md](../apps/nodditor/doc/getting-started.md);
 * the shared-observer add-on — [libs/dom-observer/doc/README.md](../libs/dom-observer/doc/README.md)
-  and its [usage guide](../libs/dom-observer/doc/usage.md).
+  and its [usage guide](../libs/dom-observer/doc/usage.md);
+* the dev-only T1 runtime patch protocol (named signal/computed/handler patches without a re-render) —
+  [libs/jsx6/doc/dev-patch.md](../libs/jsx6/doc/dev-patch.md).
 
-| Package | What it is | Entry |
-|---|---|---|
-| [`@jsx6/signal`](../libs/signal/README.md) | reactivity core: signals, state proxies, observable/promise interop | `index.js` |
-| [`@jsx6/jsx6`](../libs/jsx6/README.md) | DOM/JSX layer: `toDom`, attributes, directives, forms, validation, i18n | `index.js` |
-| [`@jsx6/jsx-runtime`](../libs/jsx-runtime/README.md) | production JSX runtime (`jsx`, `jsxs`, `Fragment`) | `index.js` |
-| [`@jsx6/jsx-dev-runtime`](../libs/jsx-dev-runtime/README.md) | dev JSX runtime (`jsxDEV`) + click-to-editor inspector | `index.js` |
-| [`@jsx6/w`](../libs/w/README.md) | real custom elements (`JsxW`, `JsxWS`, `define`, `jsx6-loop`) | `index.js` |
-| [`@jsx6/signal-dom`](../libs/signal-dom/README.md) | signal→DOM helpers and batching | `index.js` |
-| [`@jsx6/signal-clock`](../libs/signal-clock/README.md) | clock signals and duration signals | `index.js` |
-| [`@jsx6/dom-observer`](../libs/dom-observer/README.md) | shared IntersectionObserver/ResizeObserver | `index.js` |
-| [`@jsx6/popover`](../libs/popover/README.md) | popover positioning | `index.js` |
-| [`@jsx6/virtual-scroll`](../libs/virtual-scroll/README.md) | virtual scrolling with element reuse | `index.js` |
-| [`@jsx6/url-util`](../libs/url-util/README.md) | query-parameter helpers | `index.js` |
-| [`@jsx6/editor-monaco`](../libs/editor-monaco/README.md) | pre-built Monaco editor bundles | `dist/index.js`, `dist/index.esm.js` |
-| [`@jsx6/build`](../tools/build/README.md) | build/watch/copy helpers used by the apps | `index.js` |
-| `eslint-plugin-jsx6` | `jsx6/signal-dependencies` rule for manual `$S`/`$F` dependency tracking | `index.js` |
-| [`@jsx6/nodditor`](../apps/nodditor/notes.md) | blocky node editor (app) | `index.js` |
-| [`@jsx6/repl`](../apps/repl/notes.md) | REPL engine behind the *demistify* tutorial (app) | `esm/index.js` |
-| `@jsx6/scloop` | **retired stub**, marked `private` — see [libs/scloop/README.md](../libs/scloop/README.md) | — |
+| Package                                                      | What it is                                                                                 | Entry                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------ |
+| [`@jsx6/signal`](../libs/signal/README.md)                   | reactivity core: signals, state proxies, observable/promise interop                        | `index.js`                           |
+| [`@jsx6/jsx6`](../libs/jsx6/README.md)                       | DOM/JSX layer: `toDom`, attributes, directives, forms, validation, i18n                    | `index.js`                           |
+| [`@jsx6/jsx-runtime`](../libs/jsx-runtime/README.md)         | production JSX runtime (`jsx`, `jsxs`, `Fragment`)                                         | `index.js`                           |
+| [`@jsx6/jsx-dev-runtime`](../libs/jsx-dev-runtime/README.md) | dev JSX runtime (`jsxDEV`) + click-to-editor inspector                                     | `index.js`                           |
+| [`@jsx6/w`](../libs/w/README.md)                             | real custom elements (`JsxW`, `JsxWS`, `define`, `jsx6-loop`)                              | `index.js`                           |
+| [`@jsx6/signal-dom`](../libs/signal-dom/README.md)           | signal→DOM helpers and batching                                                            | `index.js`                           |
+| [`@jsx6/signal-clock`](../libs/signal-clock/README.md)       | clock signals and duration signals                                                         | `index.js`                           |
+| [`@jsx6/dom-observer`](../libs/dom-observer/README.md)       | shared IntersectionObserver/ResizeObserver                                                 | `index.js`                           |
+| [`@jsx6/popover`](../libs/popover/README.md)                 | popover positioning                                                                        | `index.js`                           |
+| [`@jsx6/virtual-scroll`](../libs/virtual-scroll/README.md)   | virtual scrolling with element reuse                                                       | `index.js`                           |
+| [`@jsx6/url-util`](../libs/url-util/README.md)               | query-parameter helpers                                                                    | `index.js`                           |
+| [`@jsx6/editor-monaco`](../libs/editor-monaco/README.md)     | pre-built Monaco editor bundles                                                            | `dist/index.js`, `dist/index.esm.js` |
+| [`@jsx6/build`](../tools/build/README.md)                    | build/watch/copy helpers used by the apps                                                  | `index.js`                           |
+| `eslint-plugin-jsx6`                                         | `jsx6/signal-dependencies` rule for manual `$S`/`$F` dependency tracking                   | `index.js`                           |
+| [`@jsx6/nodditor`](../apps/nodditor/notes.md)                | blocky node editor (app)                                                                   | `index.js`                           |
+| [`@jsx6/repl`](../apps/repl/notes.md)                        | REPL engine behind the *demistify* tutorial (app)                                          | `esm/index.js`                       |
+| `@jsx6/scloop`                                               | **retired stub**, marked `private` — see [libs/scloop/README.md](../libs/scloop/README.md) | —                                    |
 
 ## `@jsx6/signal`
 

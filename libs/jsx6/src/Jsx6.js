@@ -1,6 +1,7 @@
 import { domWithScope, insert, h } from './jsx2dom.js'
 import { $State, mergeValue } from '@jsx6/signal'
 import { addDisposer } from './dispose.js'
+import { abandonComponent, beginComponent, devRegistryEnabled, endComponent } from './devRegistry.js'
 
 /** Call the optional `ondestroy()` hook of a component.
  *
@@ -20,11 +21,22 @@ export class Jsx6 {
   propKey
   groupKey
   constructor(...args) {
-    /** @type {HTMLElement} */
-    this.el = domWithScope(this, () => this.tpl(...args))
+    // Dev registry: register the instance *before* `tpl()` runs, so nested components and signals
+    // created by the template are attributed to this component. `toDom` already opened a record for
+    // this construction; `adopt` claims it instead of creating a second one, so a direct
+    // `new Panel()` is registered too (with no source, since no JSX site exists).
+    const devRecord = devRegistryEnabled ? beginComponent(new.target, undefined, this, { adopt: true }) : null
+    try {
+      /** @type {HTMLElement} */
+      this.el = domWithScope(this, () => this.tpl(...args))
+    } catch (error) {
+      if (devRecord) abandonComponent(devRecord)
+      throw error
+    }
     // P2-1 stage 3: `ondestroy()` is invoked by disposeNode() (and therefore by remove()/replace())
     // after the component's own DOM bindings and its descendants have been released.
     addDisposer(this.el, () => callOndestroy(this))
+    if (devRecord) endComponent(devRecord, this, this)
   }
   /*  Lazy initialize state proxy object*/
   get $s() {

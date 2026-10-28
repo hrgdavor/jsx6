@@ -190,6 +190,17 @@ export { traceSignal } from './src/trace-signal.js'
 // registers. See `src/state-write-observer.js`.
 export { hasStateWriteObservers, onStateWrite } from './src/state-write-observer.js'
 
+// Dev creation hooks: opt-in, inert until a dev tool installs a hook. They report signal/computed
+// creation (kind, name, live listener set, computed getter/dependencies) and nothing else; see
+// `src/devHooks.js`. `@jsx6/jsx6`'s dev registry is one consumer.
+export {
+  hasSignalDevHooks,
+  installSignalDevHooks,
+  notifySignalCreated,
+  signalDevHooksEnabled,
+  uninstallSignalDevHooks,
+} from './src/devHooks.js'
+
 // ---------------------------------------------------------------- added by this direction
 // Only the user-facing additions are public; `createComputed` stays internal (reachable via `src/`).
 export { $C, $CE, batch, dispose } from './src/computed.js'

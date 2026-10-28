@@ -15,6 +15,17 @@ import { remove } from './remove.js'
 import { observeNow } from '@jsx6/signal'
 import { directives } from './directives.js'
 import { addDisposer } from './dispose.js'
+import {
+  abandonComponent,
+  beginComponent,
+  devRegistryEnabled,
+  endComponent,
+  getCurrentInstanceId,
+  registerBinding,
+  registerCustomElement,
+  registerHandler,
+  withInstanceContext,
+} from './devRegistry.js'
 
 // P2-1 stage 1: `disposeNode` is the public entry point that releases the bindings collected by
 // insertAttr / directives / nodeFromObservable. It is re-exported here (jsx2dom.js is the module
@@ -41,7 +52,20 @@ export function h(tag, attr, ...children) {
   return toDom(tag, attr || {}, children)
 }
 
-export function toDom(tag, attr, children) {
+/**
+ * Create DOM from a tag/component.
+ *
+ * `devSource` is the JSX usage-site `_source` handed over by the dev runtime so the dev registry can
+ * record an instance's source at creation time (`_source` on the produced node is assigned after this
+ * returns). It is optional and ignored by production callers.
+ *
+ * @param {any} tag
+ * @param {any} attr
+ * @param {any} children
+ * @param {any} [devSource]
+ * @returns {any}
+ */
+export function toDom(tag, attr, children, devSource) {
   if (!tag) return children // supoprt for jsx fragment (esbuild: --jsx-fragment=null)
   let oncreate = attr?.oncreate
   if (oncreate) delete attr.oncreate
@@ -49,7 +73,12 @@ export function toDom(tag, attr, children) {
 
   if (isStr(tag)) {
     out = factories.Element(tag)
-    insertAttr(attr, out)
+    // Dev registry: a JSX-created custom element (`<my-element>`) is an instance of its own. Its
+    // attributes are bound while it is the current instance, so their bindings are attributed to it
+    // rather than to the enclosing component. A plain intrinsic tag is a no-op here.
+    const devRecord = devRegistryEnabled ? registerCustomElement(out, tag, devSource) : null
+    if (devRecord) withInstanceContext(devRecord, () => insertAttr(attr, out))
+    else insertAttr(attr, out)
     insert(out, children)
   } else {
     if (isFunc(tag)) {
@@ -61,17 +90,27 @@ export function toDom(tag, attr, children) {
       // that does not define own scope
       const parent = getScope()
       let innerScope = {}
+      // Dev registry: open the instance record *before* construction/render, so nested components
+      // and signals created by the template see the right parent.
+      const devRecord = devRegistryEnabled ? beginComponent(tag, devSource) : null
       try {
         setScope(innerScope)
+        // jsxed's loop contract: hand the usage source to the loop so its rendered item roots can
+        // be grouped back under one Loop node in the component/source tree.
+        if (tag.jsxed?.kind === 'loop' && attr && devSource) attr.__jsxedDevSource = devSource
         if (tag.prototype) {
           out = new tag(attr, children, parent)
         } else {
           out = tag(attr, children, innerScope, parent)
         }
         if (p) setPropGroup(parent, out, p)
+      } catch (error) {
+        if (devRecord) abandonComponent(devRecord)
+        throw error
       } finally {
         setScope(parent)
       }
+      if (devRecord) endComponent(devRecord, out, tag.prototype ? out : null)
     } else if (isNode(tag)) {
       // if the value is already a HTML element, we just return it, no need for processing
       out = tag
@@ -139,7 +178,23 @@ export function nodeFromObservable(obj) {
   }
   // The text node is the anchor that stays in the DOM for the whole life of this binding
   // (it is also used as the insert `before` reference), so it owns the unsubscribe function.
-  addDisposer(textNode, observeNow(obj, updater))
+  const unsubscribe = observeNow(obj, updater)
+  if (devRegistryEnabled) {
+    // Dev registry: remember this text binding so the inspector can read it and rewire it to
+    // another signal without re-rendering. The binding's own dispose is what the node owns, so a
+    // later `chooseSignal()` subscription is released as well.
+    const binding = registerBinding({
+      signal: obj,
+      apply: updater,
+      unsubscribe,
+      ownerInstanceId: getCurrentInstanceId(),
+      kind: 'text',
+      target: { node: textNode },
+    })
+    addDisposer(textNode, binding ? binding.dispose : unsubscribe)
+  } else {
+    addDisposer(textNode, unsubscribe)
+  }
   return out
 }
 
@@ -221,11 +276,40 @@ export function insertAttr(attr, out, self, component) {
       if (isFunc(value)) {
         const eventName = a.substring(2).toLowerCase()
         // keep the bound listener so teardown can remove exactly this one
-        const listener = value.bind(self)
+        /**
+         * Dev registry: a *named* event handler becomes addressable for a T1 runtime patch. The DOM
+         * listener is a stable dispatcher, so replacing `record.handler` later changes the body
+         * without re-binding the element or re-rendering the component. Anonymous inline handlers are
+         * not registered: they have no name the editor could target, so they keep the direct binding
+         * and therefore the structural/T2 fallback.
+         *
+         * @type {any}
+         */
+        let handlerRecord = null
+        let listener
+        if (devRegistryEnabled && value.name && !value.name.startsWith('bound ')) {
+          handlerRecord = registerHandler({
+            name: value.name,
+            handler: value,
+            target: { node: out, event: eventName, attr: a },
+            ownerInstanceId: getCurrentInstanceId(),
+          })
+        }
+        if (handlerRecord) {
+          listener = function (...args) {
+            return handlerRecord.handler.apply(self, args)
+          }
+          handlerRecord.listener = listener
+        } else {
+          listener = value.bind(self)
+        }
         out.addEventListener(eventName, listener)
         if (typeof out.removeEventListener === 'function') {
           // the listener keeps `self` and the element alive, so it is part of node teardown
-          addDisposer(out, () => out.removeEventListener(eventName, listener))
+          addDisposer(out, () => {
+            out.removeEventListener(eventName, listener)
+            if (handlerRecord) handlerRecord.dispose()
+          })
         }
       } else {
         throwErr(JSX6E9_LISTENER_MUST_BE_FUNC, attr)
@@ -254,10 +338,28 @@ export function insertAttr(attr, out, self, component) {
 
     if (value !== undefined) {
       if (isFunc(value)) {
-        let updater = makeAttrUpdater(out, a, value)
-        // `observeNow` returns the unsubscribe function; keep it on the node so `disposeNode()`
-        // can release it (undefined for static values, which addDisposer tolerates)
-        addDisposer(out, observeNow(value, updater))
+        if (devRegistryEnabled) {
+          // Dev registry: the updater must read the *current* binding signal, not the one captured
+          // when the node was built, so `chooseSignal()` can rewire the attribute live.
+          /** @type {any} */
+          let binding = null
+          const updater = () => setAttribute(out, a, (binding?.signal || value)())
+          binding = registerBinding({
+            signal: value,
+            apply: updater,
+            ownerInstanceId: getCurrentInstanceId(),
+            kind: 'attr',
+            target: { node: out, attr: a },
+          })
+          const unsubscribe = observeNow(value, updater)
+          if (binding) binding.unsubscribe = unsubscribe || null
+          addDisposer(out, binding ? binding.dispose : unsubscribe)
+        } else {
+          let updater = makeAttrUpdater(out, a, value)
+          // `observeNow` returns the unsubscribe function; keep it on the node so `disposeNode()`
+          // can release it (undefined for static values, which addDisposer tolerates)
+          addDisposer(out, observeNow(value, updater))
+        }
       } else if (out.setAttribute) {
         setAttribute(out, a, value)
       }

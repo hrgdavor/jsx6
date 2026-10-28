@@ -78,9 +78,13 @@ function ensureInspector() {
 function jsxDEV(tag, { children, ...attr } = {}, key, isStatic, source) {
   ensureInspector()
   try {
+    // esbuild's automatic runtime passes `key` separately. jsx6's key contract is the `key`
+    // attribute that `insertAttr` turns into `loopKey`/`$key`; forward it so real JSX
+    // (<li key={value.id}>) behaves like the documented Loop key instead of dropping it.
+    if (key !== undefined && key !== null) attr.key = key
     if (tag === Fragment) return children
 
-    let out = toDom(tag, attr, children)
+    let out = toDom(tag, attr, children, source)
     const target = isNode(out) ? out : out && isNode(out.el) ? out.el : null
     if (target) {
       // A class component's result is the instance, not a node; its rendered root carries the
@@ -89,6 +93,10 @@ function jsxDEV(tag, { children, ...attr } = {}, key, isStatic, source) {
       // lowercase — `Panel` renders a `section`, `Vote` renders a button.
       if (typeof tag === 'function' && componentName(tag)) target._component = componentName(tag)
       if (isNode(out)) out._source = source
+      // A class component instance is not a node: keep the usage-site `_source` on the instance too
+      // (additive, dev runtime only) so the dev registry can fall back to it when `toDom` was not
+      // given the source explicitly.
+      else if (out && typeof out === 'object') out._source = source
     }
     return out
   } catch (e) {

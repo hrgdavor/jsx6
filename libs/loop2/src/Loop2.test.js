@@ -56,6 +56,37 @@ test('renders, updates and clears a plain list', () => {
   expect(loop.size()).toEqual(0)
 })
 
+test('marks its anchor text node for empty-loop discovery', () => {
+  const { div, loop } = mount()
+  const anchor = loop.el
+  expect(anchor.nodeType).toBe(3)
+  expect(div.childNodes).toContain(anchor)
+  expect(anchor.$jsxedLoopAnchor.tag).toBe('Loop2')
+  expect(anchor.$jsxedLoopAnchor.count).toBe(0)
+
+  loop.setValue([{ x: 1 }, { x: 2 }])
+  expect(anchor.$jsxedLoopAnchor.count).toBe(2)
+  // The marker lives on the anchor, not on the item nodes.
+  expect(div.firstChild.$jsxedLoopAnchor).toBeUndefined()
+
+  loop.setValue([])
+  expect(anchor.$jsxedLoopAnchor.count).toBe(0)
+  expect(div.childNodes).toContain(anchor)
+})
+
+test('names a loop item from its component root marker', () => {
+  const Marked = ({ value }) => {
+    const node = h('B', null, value.x)
+    node._component = 'Card'
+    return node
+  }
+  const { div, loop } = mount({ item: Marked })
+  loop.setValue([{ x: 7 }])
+  const node = div.querySelector('b')
+  // No displayName on the template: the dev runtime's component marker names the item.
+  expect(node.$jsxedLoopItem.name).toBe('Card')
+})
+
 test('supports primitive values', () => {
   const { div, loop } = mount({ primitive: true, item: ({ value }) => value })
   loop.setValue([11, 12])
@@ -452,24 +483,20 @@ test('DOM is only mutated when the order actually changes', () => {
   const { div, loop } = mount({ keyBy: row => row.id })
   loop.setValue([keyed('a', 1), keyed('b', 2), keyed('c', 3)])
 
-  let moves = 0
-  const nativeInsertBefore = div.insertBefore.bind(div)
-  div.insertBefore = (...args) => {
-    moves++
-    return nativeInsertBefore(...args)
-  }
-
+  // `domMoves` counts the items that had to change place (the loop's own metric); at the end of the
+  // parent a move is two appends (the node, then the anchor back after it), so counting raw
+  // `insertBefore` calls would measure the strategy, not the work.
   loop.setValue([keyed('a', 1), keyed('b', 2), keyed('c', 3)])
-  expect(moves).toEqual(0) // same data: no DOM work at all
+  expect(loop.domMoves).toEqual(0) // same data: no DOM work at all
 
   // [a,b,c] → [b,c,a] is one move: only `a` changed place, `b` and `c` are already right
   loop.setValue([keyed('b', 2), keyed('c', 3), keyed('a', 1)])
-  expect(moves).toEqual(1)
+  expect(loop.domMoves).toEqual(1)
   expect(div.innerHTML).toEqual('<b>2</b><b>3</b><b>1</b>test')
 
   // [b,c,a] → [a,c,b] is two moves
   loop.setValue([keyed('a', 1), keyed('c', 3), keyed('b', 2)])
-  expect(moves).toEqual(3)
+  expect(loop.domMoves).toEqual(3)
   expect(div.innerHTML).toEqual('<b>1</b><b>3</b><b>2</b>test')
 
   // unkeyed data reorders the *content*, not the nodes: the instances stay where they are
@@ -486,6 +513,18 @@ test('DOM is only mutated when the order actually changes', () => {
   expect(plainMoves).toEqual(0)
   expect(plain.loop.getItems()[0]).toBe(before)
   expect(plain.div.innerHTML).toEqual('<b>3</b><b>2</b><b>1</b>test')
+})
+
+test('a keyed reorder leaves the parent child list consistent', () => {
+  const { div, loop } = mount({ keyBy: row => row.id })
+  loop.setValue([keyed('a', 1), keyed('b', 2), keyed('c', 3)])
+  loop.setValue([keyed('c', 3), keyed('a', 1), keyed('b', 2)])
+  expect(div.innerHTML).toEqual('<b>3</b><b>1</b><b>2</b>test')
+  // A moved node must not linger in `children`/`querySelectorAll` (happy-dom's text-anchor
+  // `insertBefore` bug): three items plus the trailing text is all this parent has.
+  expect(div.children.length).toEqual(3)
+  expect(div.querySelectorAll('b').length).toEqual(3)
+  expect([...div.childNodes].filter(node => node.nodeType === 1).length).toEqual(3)
 })
 
 test('a loop populated before it is attached renders after refresh()', () => {

@@ -1,6 +1,14 @@
 JSX6
 
 
+## Dev runtime (inspection + T1 patches)
+
+`enableDevRegistry()` (or `globalThis.JSX6_DEV_REGISTRY = true` before the bundle) keeps component,
+signal, binding, method and named-handler identities for inspection and live patching without a
+re-render. The T1 protocol — patch a named signal value, computed getter or registered event handler,
+with stale/incompatible/unknown refusals and a last-good restore — is documented in
+[doc/dev-patch.md](doc/dev-patch.md). Production builds that never enable the registry are unchanged.
+
 ## From validation
 
 We provide here way to walk through a form that can be used to mark validation results.

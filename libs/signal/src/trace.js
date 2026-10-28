@@ -96,6 +96,34 @@ const siteOfLine = (line, raw) => {
 }
 
 /**
+ * Frames belonging to this library or a signal helper. File filtering (`isInternal`) is enough in an
+ * unbundled app, but a browser preview bundles every package into one blob and then every frame has
+ * the same file; the function names are what still identify the library boundary.
+ */
+const DEV_LIBRARY_FRAME =
+  /^\s*at\s+(?:Object\.)?(?:captureFrom|captureSite|captureDevOrigin|attachTrace|prepareSignal|signal|createComputed|createDerivedSignal|\$C|\$CE|\$S|\$F|notifySignalCreated|installSignalDevHooks|onSignalCreated)\b/
+
+/**
+ * Capture the user call site for a dev-tooling creation hook. Unlike {@link captureFrom}, this skips
+ * library frames by **function name** as well as by file, so it also works when the preview bundle
+ * inlines the signal package into one blob URL. Used only when a host opts into origin capture.
+ *
+ * @returns {{text: string, file: string, line: number, column: number, raw: string}}
+ */
+export const captureDevOrigin = () => {
+  const stack = String(new Error().stack || '')
+  const lines = stack.split('\n').slice(1)
+  for (const line of lines) {
+    if (!line || line.includes('new Error')) continue
+    if (DEV_LIBRARY_FRAME.test(line)) continue
+    if (isInternal(line)) continue
+    const site = siteOfLine(line, stack)
+    if (site) return site
+  }
+  return captureFrom(stack)
+}
+
+/**
  * Extra files that count as "internal" for a capture. A stack, not a flag: pushes and pops nest
  * correctly if a capture ever happens inside a capture.
  */
