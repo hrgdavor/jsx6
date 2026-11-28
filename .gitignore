@@ -68,6 +68,7 @@ cjs
 deploy
 dist
 build
+!/tools/build
 build_dev
 build_vanilla
 coverage
