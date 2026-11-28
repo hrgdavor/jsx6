@@ -4,6 +4,18 @@ This is the machine-actionable subset of the stack documentation: the rules that
 ignored, the commands that prove a change, and the triage order when something does not work. The other
 pages explain the why — [setup.md](./setup.md), [signals.md](./signals.md), [components.md](./components.md).
 
+## Author preference: TypeScript is for autocomplete, not strictness
+
+For JSX6 apps, the default is **no TypeScript type-checking gate**. The editor/language-service
+config is autocomplete-only: `checkJs: false`, `strict: false`, `noImplicitAny: false`,
+`noImplicitThis: false`, `skipLibCheck: true`, `jsx: "preserve"`, plus the ambient JSX types from
+[`jsx6.d.ts`](./jsx6.d.ts).
+
+Do not add React JSX shims or turn on strict checks to silence TypeScript in an untyped JSX6 app.
+Add JSDoc/`.d.ts` types only where component props are deliberately documented. The bundler still
+uses `jsx: 'automatic'` + `jsxImportSource: '@jsx6'`; the editor config is separate. See
+[setup.md § Author preference](./setup.md#author-preference-typescript-is-for-autocomplete-not-strictness).
+
 ## Hard rules
 
 **Build and configuration**
@@ -54,51 +66,60 @@ pages explain the why — [setup.md](./setup.md), [signals.md](./signals.md), [c
 
 **Documentation and examples (this is where the repository has its own gate)**
 
-19. Every sample in a `doc/` page that carries a `#region` marker is copied byte-for-byte from the source
+19. **Render repeated UI with `Loop2` (`@jsx6/loop2`), never a JSX `.map()`.** A `.map()` yields
+    anonymous siblings: the inspector cannot group them as loop items/keys, keyed reconciliation is
+    lost, and item state cannot survive a reorder. Declare the loop in the template
+    (`<Loop2 item={Row} keyBy={r => r.id} value={$rows} />`, or an imperative `new Loop2(...)` when the
+    first render must be synchronous); keep data-only `.map()` for model transforms. A loop item
+    template is a **thin forwarder**: one node or one component with the data/callbacks passed in
+    (`item={({ $v, attr }) => <Row $item={$v} ctx={attr.ctx} />}`) — complex rows live in their own
+    component file. jsxed is the testbed for `Loop2` — a gap or bug belongs in `libs/loop2` with a test
+    there.
+20. Every sample in a `doc/` page that carries a `#region` marker is copied byte-for-byte from the source
     by `@hrg/inject-examples`. After editing the source **or** the marker block:
     `bun run docs:inject` (rewrite) and `bun run docs:inject:check` (verify).
     A marker is a whole-line link whose label equals its target, with `#region:<name>`; the fenced block
     immediately below it is the content, and the fence language is authored (the tool keeps it).
-20. **Keep runnable examples runnable.** `docs/stack/*.example.mjs` run with plain `node`; JSX examples run
+21. **Keep runnable examples runnable.** `docs/stack/*.example.mjs` run with plain `node`; JSX examples run
     through their `<page>.run.mjs`; `bun run docs:examples` runs them all. An example that does not pass is
     a doc bug, not a test bug.
-21. **Never name a doc example `*.test.*`.** `bun test` discovers `*.test.*` across the whole tree and would
+22. **Never name a doc example `*.test.*`.** `bun test` discovers `*.test.*` across the whole tree and would
     run it without the DOM globals it needs (the repository convention is `*.example.jsx`, `*.smoke.jsx`,
     `*.run.mjs`). The one exception is deliberate: `libs/signal/doc/computed/examples/*.js` are executed by
     `examples.test.js` in that package.
-22. Generated example bundles go where the tooling ignores them: `.tmp/` (ignored by git and Oxfmt) or, in
+23. Generated example bundles go where the tooling ignores them: `.tmp/` (ignored by git and Oxfmt) or, in
     `apps/nodditor`, `doc/*.bundle.mjs` (excluded by that package's `.oxfmtrc.json` and by `.gitignore`).
     `*.md` and `docs/` are not formatted by Oxfmt at all.
 
 ## Commands
 
-| what | command |
-| --- | --- |
-| the whole stack's examples | `bun run docs:examples` |
-| one example | `node docs/stack/signals.example.mjs`, `node docs/stack/components.run.mjs`, `node libs/dom-observer/doc/usage.example.mjs`, `cd apps/nodditor && node doc/getting-started.run.mjs` |
-| tests (discovered per package) | `bun run test` |
-| fast gate: tests + `bun check` | `bun run check:fast` |
-| full local gate (no CI exists) | `bun run check` — in a confined sandbox use `bun run check --no-format` |
-| type check one package | `cd libs/jsx6 && bun check` (at the repository root `bun check` would run the gate script) |
-| declaration emit one package | `cd libs/jsx6 && bun run types` |
-| docs injected blocks | `bun run docs:inject:check` |
-| format | `bun run format` (Oxfmt; `*.md` is not formatted) |
+| what                           | command                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| the whole stack's examples     | `bun run docs:examples`                                                                    |
+| one example                    | `node docs/stack/signals.example.mjs`, `node docs/stack/components.run.mjs`, `node libs/dom-observer/doc/usage.example.mjs`, `cd apps/nodditor && node doc/getting-started.run.mjs` |
+| tests (discovered per package) | `bun run test`                                                                             |
+| fast gate: tests + `bun check` | `bun run check:fast`                                                                       |
+| full local gate (no CI exists) | `bun run check` — in a confined sandbox use `bun run check --no-format`                    |
+| type check one package         | `cd libs/jsx6 && bun check` (at the repository root `bun check` would run the gate script) |
+| declaration emit one package   | `cd libs/jsx6 && bun run types`                                                            |
+| docs injected blocks           | `bun run docs:inject:check`                                                                |
+| format                         | `bun run format` (Oxfmt; `*.md` is not formatted)                                          |
 
 `bun run check` is the only gate — there is no CI ([README.dev.md](../../README.dev.md)).
 
 ## Triage
 
-| symptom | first thing to check |
-| --- | --- |
-| nothing is reactive | does the JSX compile to the `@jsx6` runtime, and is the value a signal/function rather than a plain value? |
-| a signal change does nothing | the `===` guard: was a new value written, or was an object mutated in place? |
-| a binding still fires after the node is gone | was it created by JSX (auto-registered) or by hand (needs `addDisposer`)? |
-| a derived value is stale after a branch appears | the dependency was not declared and the read set was collected once |
-| a `$State` field appears out of nowhere | an unknown key was read, or `$s.value`/`$s.dispose` was touched |
-| `JSX6E15` warning, broken `p`/handler scope | two copies of `@jsx6/jsx6` in the bundle |
+| symptom                                                      | first thing to check                                                               |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| nothing is reactive                                          | does the JSX compile to the `@jsx6` runtime, and is the value a signal/function rather than a plain value? |
+| a signal change does nothing                                 | the `===` guard: was a new value written, or was an object mutated in place?       |
+| a binding still fires after the node is gone                 | was it created by JSX (auto-registered) or by hand (needs `addDisposer`)?          |
+| a derived value is stale after a branch appears              | the dependency was not declared and the read set was collected once                |
+| a `$State` field appears out of nowhere                      | an unknown key was read, or `$s.value`/`$s.dispose` was touched                    |
+| `JSX6E15` warning, broken `p`/handler scope                  | two copies of `@jsx6/jsx6` in the bundle                                           |
 | `tsc` says "This is not the tsc command you are looking for" | a Windows `tsc.exe` on `PATH`; this affects declaration emit, so use `bun run types` (or `bun x tsc`) |
-| esbuild fails with `spawn EPERM` | the JS API needs a piped service; use the CLI with `stdio: 'inherit'` (see [components.run.mjs](./components.run.mjs)) |
-| `bunx` fails with "unable to write files to tempdir: EPERM" | restricted sandbox; run the tool from Bun's cache or with unrestricted file access |
+| esbuild fails with `spawn EPERM`                             | the JS API needs a piped service; use the CLI with `stdio: 'inherit'` (see [components.run.mjs](./components.run.mjs)) |
+| `bunx` fails with "unable to write files to tempdir: EPERM"  | restricted sandbox; run the tool from Bun's cache or with unrestricted file access |
 
 ## Where the rest of the knowledge lives
 

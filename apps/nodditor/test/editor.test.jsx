@@ -210,6 +210,50 @@ test('selectBlocks: deselect() also drops a selected line', () => {
   expect(editor.selectedBlocks).toEqual([])
 })
 
+// ---------- ne-selection-change ----------
+
+test('selection event: fires once for a block selection, not for its nested connector clear', () => {
+  const { b1 } = addThreeBlocks()
+  const events = []
+  editor.addEventListener('ne-selection-change', e => events.push(e.detail))
+
+  editor.selectBlocks([b1])
+
+  expect(events.length).toBe(1)
+  expect(events[0].blocks).toEqual([b1])
+  expect(events[0].line).toBeNull()
+  expect(events[0].previousBlocks).toEqual([])
+  expect(events[0].reason).toBe('api')
+})
+
+test('selection event: does not fire when the selection did not change', () => {
+  const { b1 } = addThreeBlocks()
+  const events = []
+  editor.addEventListener('ne-selection-change', e => events.push(e.detail))
+
+  editor.selectBlocks([b1])
+  editor.selectBlocks([b1])
+
+  expect(events.length).toBe(1)
+})
+
+test('selection event: line selection and deselect each emit one final state', () => {
+  addThreeBlocks()
+  const line = editor.addConnectorFromTo('1/o1', '2/i1')
+  const events = []
+  editor.addEventListener('ne-selection-change', e => events.push(e.detail))
+
+  editor.selectConnector(line)
+  expect(events.length).toBe(1)
+  expect(events[0].blocks).toEqual([])
+  expect(events[0].line).toBe(line)
+
+  editor.deselect()
+  expect(events.length).toBe(2)
+  expect(events[1].line).toBeNull()
+  expect(events[1].previousLine).toBe(line)
+})
+
 // ---------- Delete key ----------
 
 test('Delete: removes the selected line', () => {

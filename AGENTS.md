@@ -19,6 +19,17 @@ Type checking is `bun check`, run **inside** a package (`cd libs/jsx6 && bun che
 that name is the gate script, so a root-level `bun check` runs the gate. `tsc` (7.x, pinned in the
 root `catalog`) survives only to emit `dist/*.d.ts`: `bun run types` in a package.
 
+## Author preference: TypeScript is for autocomplete, not strictness
+
+For JSX6 application projects the default is **no TypeScript checking gate**. Use
+`checkJs: false`, `strict: false`, `noImplicitAny: false`, `noImplicitThis: false`,
+`skipLibCheck: true`, `jsx: "preserve"`, plus the ambient JSX types from
+[docs/stack/jsx6.d.ts](docs/stack/jsx6.d.ts). Do not add React JSX shims or turn on strict checks to
+silence TypeScript in an untyped JSX6 app; add JSDoc/`.d.ts` types only where props are deliberately
+documented. This is the editor config only — the bundler still uses
+`jsx: 'automatic'` + `jsxImportSource: '@jsx6'`. Details:
+[docs/stack/setup.md](docs/stack/setup.md#author-preference-typescript-is-for-autocomplete-not-strictness).
+
 `README.dev.md` documents what each step does, the flags, lint scope, versioning and publishing —
 read it there instead of duplicating it here.
 

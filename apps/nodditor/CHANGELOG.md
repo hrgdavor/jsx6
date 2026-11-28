@@ -4,6 +4,10 @@ This log was last generated on Thu, 25 Apr 2024 11:46:22 GMT and should not be m
 
 ## Unreleased
 
+- Added `ne-selection-change`. The editor emits one event per effective selection change, with
+  `{ blocks, line, previousBlocks, previousLine, reason }` in `detail`; nested block/line selection
+  updates are coalesced into the final state. This lets a host react to selection without replacing
+  `selectBlocks`.
 - `loadGraph` now returns `{ attached, skipped }` — the line-attach counts it used to discard — so a
   host that persists the graph can tell whether it is safe to write the state back. Saving right after
   a LOSSY load is how a document loses its connections for good: the stored graph ends up with

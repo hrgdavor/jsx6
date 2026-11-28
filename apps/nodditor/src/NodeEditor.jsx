@@ -98,6 +98,8 @@ export class NodeEditor extends JsxW {
   selectedLine
   /** @type {Array<BlockData>} */
   selectedBlocks
+  /** Coalesces the nested selectBlocks/selectConnector calls into one selection event. */
+  _selectionDepth = 0
   blockMap = new Map()
   nodeMap = new Map()
 
@@ -809,7 +811,7 @@ export class NodeEditor extends JsxW {
         return
       }
       if (!$s.isDown()) {
-        this.deselect()
+        this.deselect('pointer')
         return
       }
       let wasMoving = $s.isMoving()
@@ -833,19 +835,19 @@ export class NodeEditor extends JsxW {
             if (!hit.includes(b)) hit.push(b)
           })
         }
-        this.selectBlocks(hit)
+        this.selectBlocks(hit, 'pointer')
         e.preventDefault()
       } else if (wasMoving) {
         e.preventDefault()
       } else if (domNode == null) {
         // pointer was not on a block/line and no movement occurred: deselect
-        this.deselect()
+        this.deselect('pointer')
       } else if (blockData) {
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
           // multi-select: toggle the block in the current selection
-          this.toggleBlockSelection(blockData)
+          this.toggleBlockSelection(blockData, 'pointer')
         } else {
-          this.selectBlocks([blockData])
+          this.selectBlocks([blockData], 'pointer')
         }
       }
       if (marqueeEl) {
@@ -872,7 +874,7 @@ export class NodeEditor extends JsxW {
             // dragging a member of a multi-selection moves the whole group
             dragList = [blockData, ...sel.filter(b => b != blockData)]
           } else {
-            this.selectBlocks([blockData])
+            this.selectBlocks([blockData], 'pointer')
             dragList = [blockData]
           }
           dragStart = dragList.map(b => [b.pos[0], b.pos[1]])
@@ -943,14 +945,14 @@ export class NodeEditor extends JsxW {
       if (node) {
         let bd = this.getBlockData(getAttr(node, 'nid'))
         if (!bd) return
-        if (!(this.selectedBlocks || []).includes(bd)) this.selectBlocks([bd])
+        if (!(this.selectedBlocks || []).includes(bd)) this.selectBlocks([bd], 'pointer')
         this.placeMenuAtCursor(e)
         return
       }
       let g = findParent(e.target, p => p.tagName == 'g')
       let line = (g && this.lines.find(l => l.el == g)) || this.lineLayer.pick(e.clientX, e.clientY)
       if (line) {
-        this.selectConnector(line)
+        this.selectConnector(line, 'pointer')
         let menu = this.menuGenerator?.([])
         if (menu) {
           if (this.currentMenu && this.currentMenu != menu) setVisible(this.currentMenu, false)
@@ -964,7 +966,7 @@ export class NodeEditor extends JsxW {
         return
       }
       // right-click over empty canvas: clear the selection
-      this.deselect()
+      this.deselect('pointer')
     })
     const keypress = e => {
       // while the user is editing an in-place title (contenteditable),
@@ -1004,20 +1006,20 @@ export class NodeEditor extends JsxW {
             return
         }
       } else if (key === 'Escape') {
-        this.deselect()
+        this.deselect('keyboard')
         return
       } else if (key === 'Enter' || key === ' ') {
         // keyboard-only selection: Enter/Space on a focused block or line
         let bd = e.target !== this ? this.getBlockData(e.target) : null
         if (bd) {
-          this.selectBlocks([bd])
+          this.selectBlocks([bd], 'keyboard')
           e.preventDefault()
           return
         }
         let g = findParent(e.target, p => p.tagName == 'g')
         let line = (g && this.lines.find(l => l.el == g)) || this.lineLayer.pick(e.clientX, e.clientY)
         if (line) {
-          this.selectConnector(line)
+          this.selectConnector(line, 'keyboard')
           e.preventDefault()
         }
         return
@@ -1526,66 +1528,128 @@ export class NodeEditor extends JsxW {
     return true
   }
   /**
+   * A snapshot of the selection, used by the `ne-selection-change` event.
+   * @returns {{blocks: Array<BlockData>, line: ConnectLine|null}}
+   */
+  _selectionSnapshot() {
+    return {
+      blocks: [...(this.selectedBlocks || [])],
+      line: this.selectedLine ?? null,
+    }
+  }
+
+  /** @param {{blocks: Array<BlockData>, line: ConnectLine|null}} left @param {{blocks: Array<BlockData>, line: ConnectLine|null}} right */
+  _sameSelection(left, right) {
+    if (left.line !== right.line || left.blocks.length !== right.blocks.length) return false
+    for (let i = 0; i < left.blocks.length; i++) {
+      if (left.blocks[i] !== right.blocks[i]) return false
+    }
+    return true
+  }
+
+  /** Starts a selection operation; the outer call returns the previous selection. */
+  _beginSelection() {
+    const previous = this._selectionDepth === 0 ? this._selectionSnapshot() : null
+    this._selectionDepth++
+    return previous
+  }
+
+  /** Ends a selection operation and emits once for the outermost operation. */
+  _endSelection(previous, reason) {
+    this._selectionDepth--
+    if (this._selectionDepth !== 0 || !previous || this.destroyed) return
+    const current = this._selectionSnapshot()
+    if (this._sameSelection(previous, current)) return
+    this.fireCustom(this, 'ne-selection-change', {
+      blocks: current.blocks,
+      line: current.line,
+      previousBlocks: previous.blocks,
+      previousLine: previous.line,
+      reason,
+    })
+  }
+
+  /**
    *
    * @param {*} blocks
+   * @param {string} [reason] what initiated the change: `api`, `pointer`, `keyboard`, `undo` ...
    */
 
-  selectBlocks(blocks) {
-    this.selectedBlocks = blocks
-    let old = this.currentMenu
-    let menu
-    let blockIdMap = {}
-    if (blocks.length) {
-      blocks.forEach(b => {
-        blockIdMap[b.id] = 1
-      })
-      this.selectConnector(null)
-      /** @type {HTMLElement} */
-      menu = this.menuGenerator?.(blocks)
-      if (old && old != menu) setVisible(old, false)
-      if (menu) {
-        setVisible(menu, true)
-        if (menu != old) {
-          insert(this.contentArea, menu)
+  selectBlocks(blocks, reason = 'api') {
+    const previous = this._beginSelection()
+    try {
+      this.selectedBlocks = blocks
+      let old = this.currentMenu
+      let menu
+      let blockIdMap = {}
+      if (blocks.length) {
+        blocks.forEach(b => {
+          blockIdMap[b.id] = 1
+        })
+        this.selectConnector(null)
+        /** @type {HTMLElement} */
+        menu = this.menuGenerator?.(blocks)
+        if (old && old != menu) setVisible(old, false)
+        if (menu) {
+          setVisible(menu, true)
+          if (menu != old) {
+            insert(this.contentArea, menu)
+          }
+          moveMenu(blocks, menu, this._zoom)
         }
-        moveMenu(blocks, menu, this._zoom)
-      }
-    } else {
-      if (old) setVisible(old, false)
-    }
-    this.currentMenu = menu
-    // P3-3: O(1) membership test (was `blocks.includes(p)` per block, i.e.
-    // O(selection × blocks) on every selection change)
-    let selSet = new Set(blocks)
-    this.blocks.forEach(p => {
-      /** @type {Element|any} */
-      let block = p.block
-      let sel = selSet.has(p)
-      if (block.setSelected) {
-        block.setSelected(sel)
       } else {
-        setSelected(block, sel)
+        if (old) setVisible(old, false)
       }
-      this.setBlockLabel(p, sel)
-    })
-    this.lines.forEach(l => {
-      this.lineLayer.setStates(l, l.selected, !!blockIdMap[l.p1.con?.root.id], !!blockIdMap[l.p2.con?.root.id])
-    })
+      this.currentMenu = menu
+      // P3-3: O(1) membership test (was `blocks.includes(p)` per block, i.e.
+      // O(selection × blocks) on every selection change)
+      let selSet = new Set(blocks)
+      this.blocks.forEach(p => {
+        /** @type {Element|any} */
+        let block = p.block
+        let sel = selSet.has(p)
+        if (block.setSelected) {
+          block.setSelected(sel)
+        } else {
+          setSelected(block, sel)
+        }
+        this.setBlockLabel(p, sel)
+      })
+      this.lines.forEach(l => {
+        this.lineLayer.setStates(l, l.selected, !!blockIdMap[l.p1.con?.root.id], !!blockIdMap[l.p2.con?.root.id])
+      })
+    } finally {
+      this._endSelection(previous, reason)
+    }
   }
 
-  selectConnector(con) {
-    if (con) this.selectBlocks([])
-    this.selectedLine = con
-    this.lines.forEach(p => {
-      p.setSelected(p == con)
-      this.lineLayer.setStates(p, p == con, false, false)
-    })
-    //this.focus()
+  /**
+   * @param {ConnectLine|null|undefined} con
+   * @param {string} [reason] what initiated the change: `api`, `pointer`, `keyboard`, `undo` ...
+   */
+  selectConnector(con, reason = 'api') {
+    const previous = this._beginSelection()
+    try {
+      if (con) this.selectBlocks([])
+      this.selectedLine = con
+      this.lines.forEach(p => {
+        p.setSelected(p == con)
+        this.lineLayer.setStates(p, p == con, false, false)
+      })
+      //this.focus()
+    } finally {
+      this._endSelection(previous, reason)
+    }
   }
 
-  deselect() {
-    this.selectConnector()
-    this.selectBlocks([])
+  deselect(reason = 'api') {
+    const previous = this._beginSelection()
+    try {
+      this.selectConnector()
+      this.selectBlocks([])
+    } finally {
+      this._endSelection(previous, reason)
+    }
   }
 
   /**
@@ -1639,18 +1703,19 @@ export class NodeEditor extends JsxW {
   /**
    * Shift/Ctrl-click support: toggle one block in the selection.
    * @param {BlockData} block
+   * @param {string} [reason]
    */
-  toggleBlockSelection(block) {
+  toggleBlockSelection(block, reason = 'api') {
     let list = (this.selectedBlocks || []).slice()
     let idx = list.indexOf(block)
     if (idx >= 0) list.splice(idx, 1)
     else list.push(block)
-    this.selectBlocks(list)
+    this.selectBlocks(list, reason)
   }
 
-  /** Select all blocks (Ctrl+A). */
-  selectAll() {
-    this.selectBlocks([...this.blocks])
+  /** Select all blocks (Ctrl+A). @param {string} [reason] */
+  selectAll(reason = 'api') {
+    this.selectBlocks([...this.blocks], reason)
   }
 
   /** Delete the current selection: the selected line, or the selected blocks. */

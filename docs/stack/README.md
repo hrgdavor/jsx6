@@ -57,12 +57,13 @@ program is expanded, with assertions, in [components.example.jsx](./components.e
 
 ## Pages
 
-| page | what it covers |
-| --- | --- |
-| [setup.md](./setup.md) | installing the packages, the esbuild/JSX/tsconfig configuration a consumer needs, mounting an app, the dev loop |
-| [signals.md](./signals.md) | the reactivity core: `signal`, `$S`/`$F`, `$C`/`$CE`, `$State`, `batch`, subscriptions and their rules |
-| [components.md](./components.md) | JSX, function components, `JsxW`, the attribute contract, signal→DOM binding, `Loop`, disposal, forms |
-| [agent-rules.md](./agent-rules.md) | the hard rules and the verification commands, for agents and for review |
+| page                                             | what it covers                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| [setup.md](./setup.md)                           | installing the packages, the esbuild/JSX/tsconfig configuration a consumer needs, the JSX type surface for TypeScript/LSP, mounting an app, the dev loop |
+| [signals.md](./signals.md)                       | the reactivity core: `signal`, `$S`/`$F`, `$C`/`$CE`, `$State`, `batch`, subscriptions and their rules |
+| [components.md](./components.md)                 | JSX, function components, `JsxW`, the attribute contract, signal→DOM binding, `Loop`, disposal, forms |
+| [rendering-boundary.md](./rendering-boundary.md) | proposed decision: signal callbacks bind values; they do not construct dynamic DOM subtrees |
+| [agent-rules.md](./agent-rules.md)               | the hard rules and the verification commands, for agents and for review                     |
 
 Package-level reference documentation lives with each package: [libs/jsx6](../../libs/jsx6/README.md),
 [libs/signal](../../libs/signal/README.md), [libs/w](../../libs/w/README.md); the API map is

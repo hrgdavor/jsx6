@@ -25,12 +25,12 @@ switches the line rendering between the default SVG layer and the WebGPU canvas 
 
 Other scripts, all run from `apps/nodditor`:
 
-| Command | What it does |
-| --- | --- |
-| `bun start` | dev server on :5111 (watch + live reload) |
-| `bun run build` | production bundle + `static/` copy into `build/` (`BUILD SUCCESS` on stdout) |
-| `bun run types` | regenerate `dist/` (declarations only — `emitDeclarationOnly`) |
-| `bun test` | unit tests in [test/](test/), DOM globals from happy-dom (see [Testing](#testing)) |
+| Command         | What it does                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `bun start`     | dev server on :5111 (watch + live reload)                                          |
+| `bun run build` | production bundle + `static/` copy into `build/` (`BUILD SUCCESS` on stdout)       |
+| `bun run types` | regenerate `dist/` (declarations only — `emitDeclarationOnly`)                     |
+| `bun test`      | unit tests in [test/](test/), DOM globals from happy-dom (see [Testing](#testing)) |
 
 ## Usage
 
@@ -63,13 +63,13 @@ editor.addConnectorFromTo('1/o1', '2/i1')
 
 `NodeEditor` is the custom element `jsx6-nodditor`; its template options are:
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `menu` | `null` | `blocks => HTMLElement`, called for every selection change |
-| `zoomMin` / `zoomMax` | `0.3` / `4` | zoom clamp (zoom above 100% is allowed) |
-| `snap` | `0` | grid size block moves are rounded to, `0` disables snapping |
-| `nudgeStep` | `10` | arrow-key nudge in content units (Shift multiplies by 5) |
-| `typeMap` | `null` | block-type → factory, used by `loadGraph` and therefore undo/redo |
+| Option                | Default     | Meaning                                                           |
+| --------------------- | ----------- | ----------------------------------------------------------------- |
+| `menu`                | `null`      | `blocks => HTMLElement`, called for every selection change        |
+| `zoomMin` / `zoomMax` | `0.3` / `4` | zoom clamp (zoom above 100% is allowed)                           |
+| `snap`                | `0`         | grid size block moves are rounded to, `0` disables snapping       |
+| `nudgeStep`           | `10`        | arrow-key nudge in content units (Shift multiplies by 5)          |
+| `typeMap`             | `null`      | block-type → factory, used by `loadGraph` and therefore undo/redo |
 
 The selection menu is positioned **by the editor** (`moveMenu` centers it above the selection), so the
 generator only has to return the element and set `position: absolute`. A menu can take over its own
@@ -93,12 +93,30 @@ Blocks and connectors:
 
 Selection:
 
-- `selectBlocks(blockArray)` — sets `selectedBlocks`, shows/positions the menu, updates the `selected`
-  attribute and the `aria-label` of each block. Selection is state, not part of the accessible name,
+- `selectBlocks(blockArray, reason?)` — sets `selectedBlocks`, shows/positions the menu, updates the
+  `selected` attribute and the `aria-label` of each block. Selection is state, not part of the accessible name,
   so the label never changes with selection.
 - `selectConnector(line)`, `selectAll()`, `toggleBlockSelection(block)`, `deselect()`
 - `deleteSelection()` — removes the selected line, otherwise the selected blocks
 - `blocksInRect(x1, y1, x2, y2)` — marquee hit test (touching counts as inside)
+
+### Selection change event
+
+The editor emits one `ne-selection-change` event per effective selection change, including
+programmatic calls, pointer/keyboard selection, `deselect()` and undo/redo:
+
+```js
+editor.addEventListener('ne-selection-change', (event) => {
+  const { blocks, line, previousBlocks, previousLine, reason } = event.detail
+  // blocks: selected BlockData[]; line: selected ConnectLine or null
+  // previousBlocks/previousLine: the state before this change
+  // reason: 'api', 'pointer' or 'keyboard'
+})
+```
+
+Nested calls (for example `selectBlocks` clearing a selected line) are coalesced, so a selection
+change that updates both blocks and the line produces one event with the final state. Selecting the
+same selection again produces no event.
 
 View:
 
@@ -136,11 +154,11 @@ block root — the editor does not wrap it. The block component adds the `ne-blo
 (`class="ne-block"`, only needed for styling: `.ne-block` is `position: absolute`) and the
 editor adds:
 
-| Attribute | Meaning |
-| --- | --- |
-| `nid` | the block id given to `add` — how the editor maps DOM back to `BlockData` |
-| `ne-drag` | this subtree is a drag handle: pointerdown here starts a block drag |
-| `ne-nodrag` | this subtree does *not* drag (clicking it deselects instead) |
+| Attribute   | Meaning                                                                   |
+| ----------- | ------------------------------------------------------------------------- |
+| `nid`       | the block id given to `add` — how the editor maps DOM back to `BlockData` |
+| `ne-drag`   | this subtree is a drag handle: pointerdown here starts a block drag       |
+| `ne-nodrag` | this subtree does *not* drag (clicking it deselects instead)              |
 
 The root also gets `role="group"`, `tabindex="0"` and an `aria-label` of
 `` `${type} ${id}` `` (+ `selected`), and is moved with `transform: translate(x, y)`.
@@ -157,10 +175,10 @@ A **connector** is any descendant element with an `ncid`, e.g.:
 </div>
 ```
 
-| Attribute | Meaning |
-| --- | --- |
-| `ncid` | the connector's name **inside the block**; the global id is `` `${blockId}/${ncid}` `` |
-| `ne-connect` | `in` or `out` — connection direction (dragging only starts from an `out`) |
+| Attribute    | Meaning                                                                                |
+| ------------ | -------------------------------------------------------------------------------------- |
+| `ncid`       | the connector's name **inside the block**; the global id is `` `${blockId}/${ncid}` `` |
+| `ne-connect` | `in` or `out` — connection direction (dragging only starts from an `out`)              |
 
 Discovery is automatic (recursively, on every structural DOM change), and the editor adds
 `ne-nodrag` to each connector so dragging it draws a line instead of moving the block. Optional CSS
@@ -305,10 +323,10 @@ editor.explainConnectors('onTimeout-block')
 
 The three causes it distinguishes:
 
-| report | cause | fix |
-| --- | --- | --- |
-| `duplicate ncid — another element holds it` | two elements in one block carry the same `ncid`. Only the **first** becomes the connector; the second is not collected and also does not get `ne-nodrag`, so it drags the block instead of starting a line | make each `ncid` unique inside the block |
-| `not collected by the last scan` | the element is in the block but discovery has not seen it — its DOM was added in a way the canvas `MutationObserver` cannot observe | `editor.recheckConnectors(block, true)`, or call `inspectConnectors()` after rendering |
+| report                                          | cause | fix                                                                                    |
+| ----------------------------------------------- | ----- | -------------------------------------------------------------------------------------- |
+| `duplicate ncid — another element holds it`     | two elements in one block carry the same `ncid`. Only the **first** becomes the connector; the second is not collected and also does not get `ne-nodrag`, so it drags the block instead of starting a line | make each `ncid` unique inside the block |
+| `not collected by the last scan`                | the element is in the block but discovery has not seen it — its DOM was added in a way the canvas `MutationObserver` cannot observe | `editor.recheckConnectors(block, true)`, or call `inspectConnectors()` after rendering |
 | the element is missing from the report entirely | it is **not inside the block element** the editor was given, or it lives inside a shadow root (the walk does not cross shadow boundaries) | add it to the block element, or avoid the shadow root |
 
 `ncid` values are arbitrary strings: camelCase (`onTimeout`), dots, hyphens, digits and leading
@@ -320,12 +338,12 @@ slashes all work — `getAttr` is used verbatim, so discovery reads the attribut
 All three are custom events fired on the editor element (and on the connector element for
 `ne-remove`), so `editor.addEventListener('ne-move', …)` — or the `onne-move` JSX attribute — works.
 
-| Event | `detail` | When |
-| --- | --- | --- |
-| `ne-move` | block: `{ nid, left, top, pos, domNode }` | a block moved (also for a group drag: the primary block) |
-| `ne-move` | connectors: `{ stamp, connectors }` | one event per batch of connector moves; each entry of `connectors` is a `{...ConnectorData}` snapshot and `con.movedStamp === stamp` identifies the ones in this batch in O(1) |
-| `ne-move-done` | `{ nid, left, top, pos, domNode }` or `null` (zoom) | drag/nudge/resize finished; the undo snapshot is taken now |
-| `ne-remove` | `{...ConnectorData}` | a connector element left the DOM (its lines are removed too) |
+| Event          | `detail`                                            | When                                                         |
+| -------------- | --------------------------------------------------- | ------------------------------------------------------------ |
+| `ne-move`      | block: `{ nid, left, top, pos, domNode }`           | a block moved (also for a group drag: the primary block)     |
+| `ne-move`      | connectors: `{ stamp, connectors }`                 | one event per batch of connector moves; each entry of `connectors` is a `{...ConnectorData}` snapshot and `con.movedStamp === stamp` identifies the ones in this batch in O(1) |
+| `ne-move-done` | `{ nid, left, top, pos, domNode }` or `null` (zoom) | drag/nudge/resize finished; the undo snapshot is taken now   |
+| `ne-remove`    | `{...ConnectorData}`                                | a connector element left the DOM (its lines are removed too) |
 
 A connector move is **not** fired on the connector element any more (P3-2): it arrives inside the
 batched `ne-move` of the editor. `ConnectLine` already consumes that shape, which is why lines follow
@@ -416,18 +434,18 @@ that is already installed gives it the chance to come back from its own `dispose
 
 A layer implements:
 
-| Member | Meaning |
-| --- | --- |
-| `kind` | `'svg'` or `'canvas'` |
-| `el` | the layer element (the `svgLayer` for SVG, the canvas for the WebGPU layer) |
-| `add(line)` / `remove(line)` | put a `ConnectLine` on / off the layer (`add` is idempotent) |
-| `setStates(line, selected, fromSel, toSel)` | selection state for one line |
-| `pick(clientX, clientY)` → line or `null` | line hit test (client coordinates) |
-| `onViewport(zoom)` | zoom changed (pan is 0 — the canvas scales from its top-left corner) |
-| `onResize(cssW, cssH)` | canvas area changed |
-| `ready` (canvas layers) | promise that resolves when the renderer is usable; rejects when WebGPU is unavailable/the renderer cannot start, or if the layer is disposed while it is still initialising (never left pending). It is a fresh promise per life, so a revived layer has a new one |
-| `dispose()` | release everything the layer owns; it may be terminal or not, depending on the layer |
-| `revive()` (optional) | undo `dispose()` and make the layer usable again. The SVG layer owns nothing, so it needs none; the canvas layer releases its GPU session + canvas element and comes back through this. The editor calls it for you: `onViewport`/`onResize` (the re-install path) revive first, and `setLineLayer(activeLayer)` revives explicitly |
+| Member                                      | Meaning                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `kind`                                      | `'svg'` or `'canvas'`                                                                |
+| `el`                                        | the layer element (the `svgLayer` for SVG, the canvas for the WebGPU layer)          |
+| `add(line)` / `remove(line)`                | put a `ConnectLine` on / off the layer (`add` is idempotent)                         |
+| `setStates(line, selected, fromSel, toSel)` | selection state for one line                                                         |
+| `pick(clientX, clientY)` → line or `null`   | line hit test (client coordinates)                                                   |
+| `onViewport(zoom)`                          | zoom changed (pan is 0 — the canvas scales from its top-left corner)                 |
+| `onResize(cssW, cssH)`                      | canvas area changed                                                                  |
+| `ready` (canvas layers)                     | promise that resolves when the renderer is usable; rejects when WebGPU is unavailable/the renderer cannot start, or if the layer is disposed while it is still initialising (never left pending). It is a fresh promise per life, so a revived layer has a new one |
+| `dispose()`                                 | release everything the layer owns; it may be terminal or not, depending on the layer |
+| `revive()` (optional)                       | undo `dispose()` and make the layer usable again. The SVG layer owns nothing, so it needs none; the canvas layer releases its GPU session + canvas element and comes back through this. The editor calls it for you: `onViewport`/`onResize` (the re-install path) revive first, and `setLineLayer(activeLayer)` revives explicitly |
 
 The editor calls these on every relevant event — `addConnector`/`removeLine`, `selectBlocks` /
 `selectConnector`, the zoom setter, and the resize observer — so a custom layer is all that a host
@@ -438,13 +456,13 @@ has to provide.
 A line keeps its shape as DATA, and every other representation of that shape is derived from it and
 cached on the line until the shape changes:
 
-| Member | What it is |
-| --- | --- |
-| `line.edge` | the cubic Bezier as 8 numbers ([`connectorEdge`](src/makeLineConnector.js)) — the source of truth. `null` until the first update |
-| `line.changeId` | id of the current shape, stamped from the process-wide sequence ([src/changeSeq.js](src/changeSeq.js)) |
+| Member                                      | What it is                           |
+| ------------------------------------------- | ------------------------------------ |
+| `line.edge`                                 | the cubic Bezier as 8 numbers ([`connectorEdge`](src/makeLineConnector.js)) — the source of truth. `null` until the first update |
+| `line.changeId`                             | id of the current shape, stamped from the process-wide sequence ([src/changeSeq.js](src/changeSeq.js)) |
 | `line.svgText` / `line.pathText` / `line.d` | the SVG `M…C…` text of that shape. `pathText` builds and caches it, `d` is the historical alias; `svgText` is the cache slot (`null` = not built) |
-| `line.points` / `line.pointsBox` | the sampled polyline (world coordinates) and its AABB — built by `line.samplePoints(segments)` and used by hit detection |
-| `line.pointsSegments` | the sampling `points` was built with |
+| `line.points` / `line.pointsBox`            | the sampled polyline (world coordinates) and its AABB — built by `line.samplePoints(segments)` and used by hit detection |
+| `line.pointsSegments`                       | the sampling `points` was built with |
 
 `ConnectLine.updatePath()` (called by every `setPos*`/`setPoint*`) computes the numeric edge, then
 `changed()` drops all of the above and stamps a new `changeId` from the global sequence. Caches are
@@ -618,8 +636,8 @@ bun run start:vanilla          # dev build of just the vanilla demo
 every primitive the editor reaches for. In a session that covers load/save, add, connect, move,
 select, delete, undo/redo, zoom and teardown, **18 of the 21 contract names are called**:
 
-| called | not called by that session | why the rest exist |
-| --- | --- | --- |
+| called | not called by that session   | why the rest exist |
+| ------ | ---------------------------- | ------------------ |
 | `addClass` `runFuncNoArg` `getAttr` `isNode` `listen` `fireCustom` `classIf` `listenCustom` `setAttribute` `hSvg` `insert` `observeShowHide` `remove` `setSelected` `toDomNode` `setVisible` `$Or` `observeNow` | `JsxW` `define` `findParent` | `JsxW`/`define` are structural (`extends` + the class static block); `findParent` is used by pointer/click handlers |
 
 Conclusions from that measurement:
@@ -662,13 +680,13 @@ for the controls the editor creates. Link it (or paste it, or `@import` it):
 the stylesheet turns it into layout. That means a host can see, override or re-anchor any of it from
 CSS, and nothing depends on a declaration the editor injected at runtime:
 
-| element | variables | consumed by |
-| --- | --- | --- |
-| canvas (`.ne-canvas`) | `--ne-zoom` (unitless), `--ne-zoom-w`, `--ne-zoom-h` | `transform: scale(…)`, size |
-| block (`.ne-block`) | `--ne-x`, `--ne-y` | `transform: translateX() translateY()` |
-| selection menu (`.ne-menu`) | `--ne-menu-x`, `--ne-menu-y` | `left`, `top` |
-| marquee (`.ne-marquee`) | `--ne-marquee-x/-y/-w/-h` | `left`, `top`, `width`, `height` |
-| stacking (override only) | `--ne-content-z`, `--ne-zoom-z`, `--ne-marquee-z` | `z-index` |
+| element                     | variables                                            | consumed by                            |
+| --------------------------- | ---------------------------------------------------- | -------------------------------------- |
+| canvas (`.ne-canvas`)       | `--ne-zoom` (unitless), `--ne-zoom-w`, `--ne-zoom-h` | `transform: scale(…)`, size            |
+| block (`.ne-block`)         | `--ne-x`, `--ne-y`                                   | `transform: translateX() translateY()` |
+| selection menu (`.ne-menu`) | `--ne-menu-x`, `--ne-menu-y`                         | `left`, `top`                          |
+| marquee (`.ne-marquee`)     | `--ne-marquee-x/-y/-w/-h`                            | `left`, `top`, `width`, `height`       |
+| stacking (override only)    | `--ne-content-z`, `--ne-zoom-z`, `--ne-marquee-z`    | `z-index`                              |
 
 All of them have defaults (`0px`, `scale(1)`), so an override is a plain CSS declaration:
 
