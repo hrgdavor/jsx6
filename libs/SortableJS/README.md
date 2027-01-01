@@ -2,8 +2,8 @@
 
 A maintained, vendored copy of [SortableJS](https://github.com/SortableJS/Sortable) **1.15.7**
 (MIT, see [LICENSE](./LICENSE)), trimmed to the code the editors actually use. This folder in the
-`jsx6` libs is its home: consumers link it as `@jsx6/sortable` (jsxed does, through
-`scripts/link-jsx6.js`) and bundle it from here. The move-mode bridge in the consumer
+`jsx6` libs is its home and the source of the published `@jsx6/sortable` npm package; consumers
+install it from npm and bundle it. The move-mode bridge in the consumer
 (`src/preview/sortableBridge.js`) injects the engine into the live frame's realm as an inline
 script, because Sortable reads its scroll root, ghost parent and hit tests off the global
 `document`: a shell-realm instance pointed at frame elements would scroll and place the wrong
@@ -15,6 +15,12 @@ consumers use identical (the constructor, its options, `destroy()`, and the star
 callbacks). Anyone needing legacy-browser support or the plugin system
 installs the original `sortablejs` package and uses it as-is.
 
+The package is **published on npm** as `@jsx6/sortable` **1.15.7** (the version tracks upstream
+SortableJS; the earlier `0.0.0-stage` entry was the staged-publish placeholder and is superseded).
+Consumers depend on the published package; this folder stays the source the cut is maintained and
+re-published from. The npm package the cuts were taken against is upstream `sortablejs` (recorded
+in `UPSTREAM.json`); it is a diff source, never a consumer dependency.
+
 ## Upstream delta and bundle size
 
 Compared with upstream SortableJS 1.15.7, this cut removes the plugin subsystem (including
@@ -23,11 +29,11 @@ compatibility branches, and the import of the package version. It **keeps animat
 fallback drag paths, touch delay, grouping and cloning, and the events used by the editors. The
 full cut list is below.
 
-| Minified distribution                        | Raw bytes      | Gzip bytes     |
+| Minified distribution                         | Raw bytes      | Gzip bytes     |
 | --------------------------------------------- | -------------: | -------------: |
-| Upstream `Sortable.min.js`                   | 45,478         | 15,164         |
-| This vendored entry, minified IIFE           | 29,246         | 10,512         |
-| Difference                                   | 16,232 (35.7%) | 4,652 (30.7%)  |
+| Upstream `Sortable.min.js`                    | 45,478         | 15,164         |
+| This vendored entry, minified IIFE            | 29,246         | 10,512         |
+| Difference                                    | 16,232 (35.7%) | 4,652 (30.7%)  |
 
 The upstream figure is the published `sortablejs@1.15.7/Sortable.min.js` asset; the vendored
 figure is `index.js` built with Bun for the browser as a minified IIFE.
@@ -83,9 +89,10 @@ is core, not plugin: a cut here would throw away the part the roadmap needs.
 
 ## How consumers build it
 
-jsxed's `scripts/link-jsx6.js` links this folder as `@jsx6/sortable`, and its build pre-pass
-bundles `index.js` into `.tmp/sortable-vendor.iife.js` (minified IIFE) before the shell build; a
-text plugin then maps the `jsxed-sortable-vendor` import in the bridge to that file as text. The
+jsxed depends on the published `@jsx6/sortable` package (it linked this folder until 2027-01-01).
+Its build pre-pass bundles `index.js` into `.tmp/sortable-vendor.iife.js` (minified IIFE) before
+the shell build; a text plugin then maps the `jsxed-sortable-vendor` import in the bridge to that
+file as text. The
 entry assigns `globalThis.Sortable` itself: the inline script runs in the frame realm, and an
 esbuild `globalName` would publish the module namespace instead of the constructor. The result
 lands in a lazy chunk, off the startup path. Watch mode rebuilds the shell but not this pre-pass:

@@ -35,5 +35,7 @@ The following modules are versioned independently.
 - `@jsx6/popover` (libs/popover)
 - `@jsx6/url-util` (libs/url-util)
 - `@jsx6/virtual-scroll` (libs/virtual-scroll)
+- `@jsx6/sortable` (libs/SortableJS) — version tracks its upstream SortableJS baseline; local cuts
+  and ports are recorded in `libs/SortableJS/UPSTREAM.json`
 - `@jsx6/nodditor` (apps/nodditor)
 - `eslint-plugin-jsx6` (tools/eslint-plugin-jsx6)
