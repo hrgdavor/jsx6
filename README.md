@@ -31,6 +31,14 @@ https://github.com/hrgdavor/jsx6/tree/main/libs/dom-observer
 
 Performance for multiple ResizeObserver and IntersectionObserver can degrade if a new observer is created for each listener case, but some can be reused and it has become clear that It is better to reuse them instead of creating new for each observed element.
 
+### SortableJS
+
+The editors' [@jsx6/sortable](libs/SortableJS/README.md) is a focused vendored cut of
+[SortableJS](https://github.com/SortableJS/Sortable). The original project deserves real credit:
+its mature, battle-tested drag-and-drop behavior is excellent, and this package builds on the work
+of RubaXa and the SortableJS contributors. The upstream MIT license and attribution stay with the
+vendored code.
+
 ### Signal implementations
 
 Two interchangeable cores, released together (lockstep), so a project can switch between them:
