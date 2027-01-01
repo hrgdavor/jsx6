@@ -1,0 +1,146 @@
+{
+  "package": "sortablejs",
+  "upstream": "https://github.com/SortableJS/Sortable.git",
+  "version": "1.15.7",
+  "tag": "1.15.7",
+  "commit": "031649b8116565e02419e8aa2d252d7d8c82b9da",
+  "fetchedAt": "2027-01-01",
+  "sourceDir": "src",
+  "expectedAbsent": [
+    "PluginManager.js"
+  ],
+  "note": "The cut files in this folder are derived from the upstream tag named above. refresh.js records drift against this record; --adopt moves it to a new tag after the cuts are re-applied. localChanges is the ledger of every local deviation (kind: cut/patch/pr, status: included/candidate/rejected); --status validates and prints it next to the newest upstream tags.",
+  "cutHashes": {
+    "Sortable.js": "f54b6c9cce9ba995",
+    "utils.js": "40f8acd53451fd38",
+    "Animation.js": "da9e8c36758809d9",
+    "EventDispatcher.js": "f1b3a65d4d9b1987",
+    "BrowserInfo.js": "64d5700af358e594"
+  },
+  "localChanges": [
+    {
+      "id": "cut-plugin-system",
+      "kind": "cut",
+      "status": "included",
+      "files": [
+        "Sortable.js",
+        "EventDispatcher.js",
+        "PluginManager.js"
+      ],
+      "summary": "The plugin system, entirely: PluginManager.js not carried; pluginEvent, its fourteen call sites, initializePlugins, Sortable.mount and the modifyOption indirection removed; the EventDispatcher import and getEventProperties spread removed.",
+      "pr": null,
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "cut-version-import",
+      "kind": "cut",
+      "status": "included",
+      "files": [
+        "Sortable.js"
+      ],
+      "summary": "The version import replaced by the inlined constant '1.15.7' (the vendored tree has no sibling package.json).",
+      "pr": null,
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "cut-legacy-browsers",
+      "kind": "cut",
+      "status": "included",
+      "files": [
+        "Sortable.js",
+        "EventDispatcher.js",
+        "utils.js",
+        "BrowserInfo.js"
+      ],
+      "summary": "Legacy IE11/Edge branches removed (CustomEvent fallbacks, cssFloat, pointer-events early return, Edge/IE delay exclusion, capture-mode negation, the #1123 transform-walk skip); the IE11OrLess and Edge exports dropped.",
+      "pr": null,
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "pr-2497",
+      "kind": "pr",
+      "status": "included",
+      "files": [
+        "Sortable.js"
+      ],
+      "summary": "End-drops after the last item skip trailing comments (nextElementSibling); one-word switch to nextSibling, tested.",
+      "pr": {
+        "number": 2497,
+        "url": "https://github.com/SortableJS/Sortable/pull/2497"
+      },
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "pr-2494",
+      "kind": "pr",
+      "status": "included",
+      "files": [
+        "utils.js"
+      ],
+      "summary": "Space-separated chosenClass/ghostClass throw InvalidCharacterError on classList.add(); split on whitespace.",
+      "pr": {
+        "number": 2494,
+        "url": "https://github.com/SortableJS/Sortable/pull/2494"
+      },
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "pr-2483",
+      "kind": "pr",
+      "status": "included",
+      "files": [
+        "Sortable.js"
+      ],
+      "summary": "Fallback drag crashes when a framework re-render removes the dragged element mid-drag; two parentNode guards (#2307).",
+      "pr": {
+        "number": 2483,
+        "url": "https://github.com/SortableJS/Sortable/pull/2483"
+      },
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "pr-2486",
+      "kind": "pr",
+      "status": "included",
+      "files": [
+        "Sortable.js"
+      ],
+      "summary": "Ghost placement assumes LTR rows; mirrors x-coordinates for direction: rtl.",
+      "pr": {
+        "number": 2486,
+        "url": "https://github.com/SortableJS/Sortable/pull/2486"
+      },
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "pr-2459",
+      "kind": "pr",
+      "status": "included",
+      "files": [
+        "Sortable.js",
+        "utils.js"
+      ],
+      "summary": "insertBefore destroys node state (video, focus, animations); feature-detected moveBefore() at the insertion sites.",
+      "pr": {
+        "number": 2459,
+        "url": "https://github.com/SortableJS/Sortable/pull/2459"
+      },
+      "recordedAt": "2027-01-01"
+    },
+    {
+      "id": "pr-2478",
+      "kind": "pr",
+      "status": "included",
+      "files": [
+        "Animation.js",
+        "Sortable.js"
+      ],
+      "summary": "Authored transform/transition on dragged cards lost during FLIP animation; Animation.js keeps the authored style, Sortable.js ghost and scale paths preserve transforms.",
+      "pr": {
+        "number": 2478,
+        "url": "https://github.com/SortableJS/Sortable/pull/2478"
+      },
+      "recordedAt": "2027-01-01"
+    }
+  ]
+}

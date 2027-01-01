@@ -1,0 +1,44 @@
+{
+  "name": "@jsx6/sortable",
+  "version": "1.15.7",
+  "type": "module",
+  "description": "Vendored, cut-down SortableJS for modern browsers: the drag engine the editors embed in the live preview frame",
+  "main": "index.js",
+  "module": "./index.js",
+  "exports": {
+    ".": {
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "Sortable.js",
+    "utils.js",
+    "Animation.js",
+    "EventDispatcher.js",
+    "BrowserInfo.js",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "check": "bun refresh.js --check",
+    "refresh": "bun refresh.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hrgdavor/jsx6.git"
+  },
+  "keywords": [
+    "sortable",
+    "drag",
+    "vendored"
+  ],
+  "author": "Davor hrg",
+  "license": "MIT",
+  "licenses": [
+    {
+      "type": "MIT",
+      "url": "https://github.com/hrgdavor/jsx6/blob/master/LICENSE.md"
+    }
+  ]
+}
