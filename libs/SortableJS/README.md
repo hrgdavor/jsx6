@@ -12,8 +12,25 @@ folder holds only the modules and call sites that are used, and the consumer bun
 
 **Positioning:** this copy targets **modern browsers only** and keeps the API surface the
 consumers use identical (the constructor, its options, `destroy()`, and the start/end/filter
-callbacks). Anyone needing full support (legacy browsers, the plugin system, `forceFallback`)
+callbacks). Anyone needing legacy-browser support or the plugin system
 installs the original `sortablejs` package and uses it as-is.
+
+## Upstream delta and bundle size
+
+Compared with upstream SortableJS 1.15.7, this cut removes the plugin subsystem (including
+`PluginManager`, plugin hooks, `Sortable.mount()` and plugin option indirection), IE11/legacy Edge
+compatibility branches, and the import of the package version. It **keeps animation**, native and
+fallback drag paths, touch delay, grouping and cloning, and the events used by the editors. The
+full cut list is below.
+
+| Minified distribution                        | Raw bytes      | Gzip bytes     |
+| --------------------------------------------- | -------------: | -------------: |
+| Upstream `Sortable.min.js`                   | 45,478         | 15,164         |
+| This vendored entry, minified IIFE           | 29,246         | 10,512         |
+| Difference                                   | 16,232 (35.7%) | 4,652 (30.7%)  |
+
+The upstream figure is the published `sortablejs@1.15.7/Sortable.min.js` asset; the vendored
+figure is `index.js` built with Bun for the browser as a minified IIFE.
 
 ## Files
 
